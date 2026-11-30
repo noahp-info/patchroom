@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated": "2026-10-26",
+  "generated": "2026-11-30",
   "tools": [
     {
       "id": "claude-code",
@@ -44,6 +44,15 @@
     }
   ],
   "models": [
+    {
+      "id": "claude-fable-5-2",
+      "tool": "claude-code",
+      "name": "Fable 5.2",
+      "family": "fable",
+      "version": "5.2",
+      "released": "2026-11-09",
+      "where": "cloud"
+    },
     {
       "id": "claude-fable-5-1",
       "tool": "claude-code",
@@ -197,6 +206,24 @@
       "where": "cloud"
     },
     {
+      "id": "gpt-6.2-astra",
+      "tool": "codex",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-astra",
+      "version": "6.2",
+      "released": "2026-11-17",
+      "where": "cloud"
+    },
+    {
+      "id": "gpt-6.2-astra-healthcare",
+      "tool": "codex",
+      "name": "GPT-6.2 Astra Healthcare",
+      "family": "gpt-astra",
+      "version": "6.2",
+      "released": "2026-11-24",
+      "where": "cloud"
+    },
+    {
       "id": "gpt-6-astra",
       "tool": "codex",
       "name": "GPT-6 Astra",
@@ -206,19 +233,19 @@
       "where": "cloud"
     },
     {
+      "id": "gpt-6-astra-healthcare",
+      "tool": "codex",
+      "name": "GPT-6 Astra Healthcare",
+      "family": "gpt-astra",
+      "version": "6",
+      "released": "2026-11-24",
+      "where": "cloud"
+    },
+    {
       "id": "gpt-5.3-codex",
       "tool": "codex",
       "name": "GPT-5.3 Codex",
       "family": "gpt-codex",
-      "version": "5.3",
-      "released": "2026-02-05",
-      "where": "cloud"
-    },
-    {
-      "id": "gpt-5.3-codex-spark",
-      "tool": "codex",
-      "name": "GPT-5.3 Codex Spark",
-      "family": "gpt-codex-spark",
       "version": "5.3",
       "released": "2026-02-05",
       "where": "cloud"
@@ -314,12 +341,39 @@
       "where": "cloud"
     },
     {
+      "id": "gpt-6.2-sol",
+      "tool": "codex",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-sol",
+      "version": "6.2",
+      "released": "2026-11-17",
+      "where": "cloud"
+    },
+    {
+      "id": "gpt-6.2-sol-healthcare",
+      "tool": "codex",
+      "name": "GPT-6.2 Sol Healthcare",
+      "family": "gpt-sol",
+      "version": "6.2",
+      "released": "2026-11-24",
+      "where": "cloud"
+    },
+    {
       "id": "gpt-6.1-sol",
       "tool": "codex",
       "name": "GPT-6.1 Sol",
       "family": "gpt-sol",
       "version": "6.1",
       "released": "2026-09-29",
+      "where": "cloud"
+    },
+    {
+      "id": "gpt-6.1-sol-healthcare",
+      "tool": "codex",
+      "name": "GPT-6.1 Sol Healthcare",
+      "family": "gpt-sol",
+      "version": "6.1",
+      "released": "2026-11-24",
       "where": "cloud"
     },
     {
@@ -350,6 +404,15 @@
       "where": "cloud"
     },
     {
+      "id": "gpt-6.1-terra",
+      "tool": "codex",
+      "name": "GPT-6.1 Terra",
+      "family": "gpt-terra",
+      "version": "6.1",
+      "released": "2026-10-26",
+      "where": "cloud"
+    },
+    {
       "id": "gpt-5.6-terra",
       "tool": "codex",
       "name": "GPT-5.6 Terra",
@@ -374,6 +437,33 @@
       "family": "gemini",
       "version": "4",
       "released": "2026-10-13",
+      "where": "cloud"
+    },
+    {
+      "id": "gemini-4-carbon",
+      "tool": "gemini",
+      "name": "Gemini 4 Carbon",
+      "family": "gemini",
+      "version": "4",
+      "released": "2026-11-10",
+      "where": "cloud"
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "tool": "gemini",
+      "name": "Gemini 4 Hydrogen",
+      "family": "gemini",
+      "version": "4",
+      "released": "2026-11-12",
+      "where": "cloud"
+    },
+    {
+      "id": "gemini-4-neon",
+      "tool": "gemini",
+      "name": "Gemini 4 Neon",
+      "family": "gemini",
+      "version": "4",
+      "released": "2026-11-18",
       "where": "cloud"
     },
     {
@@ -449,21 +539,12 @@
       "where": "cloud"
     },
     {
-      "id": "gemini-3.1-flash-lite-preview",
-      "tool": "gemini",
-      "name": "Gemini 3.1 Flash Lite Preview",
-      "family": "gemini-flash-lite",
-      "version": "3.1",
-      "released": "2026-03-03",
-      "where": "cloud"
-    },
-    {
       "id": "gemini-2.5-flash-lite",
       "tool": "gemini",
       "name": "Gemini 2.5 Flash-Lite",
       "family": "gemini-flash-lite",
       "version": "2.5",
-      "released": "2025-06-17",
+      "released": "2025-07-22",
       "where": "cloud"
     },
     {
