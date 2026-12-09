@@ -401,6 +401,8 @@ pub struct Prefs {
     pub dictation: crate::dictation::DictationPrefs,
     /// The History panel.
     pub history: HistoryPrefs,
+    /// Settings > Labs > Agent send gate (messaging M1). Off by default.
+    pub messaging: crate::messaging::Messaging,
 }
 
 /// How the History panel groups sessions. Its search filters within the same grouping.
@@ -538,6 +540,7 @@ impl Default for Prefs {
             fonts: Fonts::default(),
             dictation: crate::dictation::DictationPrefs::default(),
             history: HistoryPrefs::default(),
+            messaging: crate::messaging::Messaging::default(),
         }
     }
 }
@@ -766,6 +769,7 @@ impl Prefs {
         self.models.validate()?;
         self.fonts.validate()?;
         self.dictation.validate()?;
+        self.messaging.validate()?;
         if self.status_bar.labels.len() > 32 || self.status_bar.labels.values().any(|l| !l.valid())
         {
             return Err(PrefsError("bad status bar label".into()));

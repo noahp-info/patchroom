@@ -4,6 +4,7 @@
 //! * [`dnd`]: Do Not Disturb, manual and scheduled, in local wall-clock time.
 //! * [`fonts`]: font choices per area and per item, and the installed-family list.
 //! * [`hooks`]: read-only detection of the user's own sound hooks in Claude settings files.
+//! * [`messaging`]: the agent send gate (Labs): tool matcher, card description, allowlist.
 //! * [`dictation`]: Settings > Dictation (language, shortcut, silence timeout).
 //! * [`decision`]: whether an event notifies, and the line written to the decision log.
 
@@ -12,6 +13,7 @@ pub mod dictation;
 pub mod dnd;
 pub mod fonts;
 pub mod hooks;
+pub mod messaging;
 pub mod models;
 pub mod prefs;
 
