@@ -348,3 +348,199 @@ fn generated_settings_command_runs_through_a_shell_with_awkward_paths() {
     let (out, _, _) = run.finish(Duration::from_secs(3));
     assert!(out.contains("\"behavior\":\"deny\""), "{out}");
 }
+
+// ---- the send gate (--gate): fails closed ----
+
+fn send(session: &str) -> String {
+    json!({"hook_event_name":"PreToolUse","session_id":session,"tool_use_id":"toolu_s1",
+           "tool_name":"mcp__plugin_slack_slack__slack_send_message",
+           "tool_input":{"channel_id":"C1","text":"Ship it"}})
+    .to_string()
+}
+
+fn spawn_gate(sock: &Path, wait_ms: u64, payload: &str) -> Run {
+    let mut child = Command::new(HOOK)
+        .args([
+            "--socket",
+            &sock.to_string_lossy(),
+            "--wait-ms",
+            &wait_ms.to_string(),
+            "--session-key",
+            "dm-1",
+            "--gate",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(payload.as_bytes()).unwrap();
+    drop(stdin);
+    Run { child }
+}
+
+fn decision(out: &str) -> (String, String) {
+    let v: Value = serde_json::from_str(out.trim()).expect("one JSON line");
+    let h = &v["hookSpecificOutput"];
+    assert_eq!(h["hookEventName"], "PreToolUse");
+    (
+        h["permissionDecision"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        h["permissionDecisionReason"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+    )
+}
+
+#[test]
+fn bridge_down_denies_gated_sends_and_still_fails_open_for_everything_else() {
+    let dir = Dir::new();
+    // No bridge at all: the socket does not exist.
+    let (out, err, took) =
+        spawn_gate(&dir.sock(), 5_000, &send("s")).finish(Duration::from_secs(10));
+    let (d, why) = decision(&out);
+    assert_eq!(d, "deny");
+    assert!(why.contains("Nothing was sent"), "{why}");
+    assert!(err.is_empty(), "stderr must stay empty: {err}");
+    assert!(
+        took < Duration::from_secs(3),
+        "no bridge: deny at once, took {took:?}"
+    );
+    // The same tool through an ungated entry, and a permission prompt: silent, fail open.
+    for payload in [send("s"), perm("s")] {
+        let (out, err, _) =
+            Run::spawn(&dir.sock(), 5_000, &payload).finish(Duration::from_secs(10));
+        assert!(out.is_empty(), "ungated hooks fail open: {out}");
+        assert!(err.is_empty());
+    }
+}
+
+#[test]
+fn a_stale_socket_file_denies_gated_sends() {
+    let dir = Dir::new();
+    // A socket file nobody listens on (a crashed Patchroom).
+    drop(UnixListener::bind(dir.sock()).unwrap());
+    let (out, _, _) = spawn_gate(&dir.sock(), 5_000, &send("s")).finish(Duration::from_secs(10));
+    assert_eq!(decision(&out).0, "deny");
+}
+
+#[test]
+fn a_hung_bridge_cannot_time_a_gated_send_out_to_allow() {
+    let dir = Dir::new();
+    // Accepts and never answers.
+    let listener = UnixListener::bind(dir.sock()).unwrap();
+    let hold = std::thread::spawn(move || {
+        let (s, _) = listener.accept().unwrap();
+        std::thread::sleep(Duration::from_secs(4));
+        drop(s);
+    });
+    let (out, _, took) = spawn_gate(&dir.sock(), 400, &send("s")).finish(Duration::from_secs(10));
+    assert_eq!(decision(&out).0, "deny");
+    assert!(
+        took < Duration::from_secs(4),
+        "the hook's own deadline ends it: {took:?}"
+    );
+    hold.join().unwrap();
+}
+
+#[test]
+fn garbage_stdin_denies_a_gated_send() {
+    let dir = Dir::new();
+    let _b = bridge(&dir);
+    let (out, _, _) = spawn_gate(&dir.sock(), 2_000, "{nope").finish(Duration::from_secs(10));
+    assert_eq!(decision(&out).0, "deny");
+}
+
+#[test]
+fn no_chat_client_denies_a_gated_send() {
+    let dir = Dir::new();
+    let b = Bridge::start(BridgeConfig::new(dir.sock())).unwrap();
+    b.set_chat_attached(false);
+    let (out, _, _) = spawn_gate(&dir.sock(), 5_000, &send("s")).finish(Duration::from_secs(10));
+    let (d, why) = decision(&out);
+    assert_eq!(d, "deny");
+    assert!(why.contains("no Patchroom window"), "{why}");
+}
+
+#[test]
+fn approved_send_prints_allow_with_the_edited_input() {
+    let dir = Dir::new();
+    let b = bridge(&dir);
+    let rx = b.subscribe();
+    let run = spawn_gate(&dir.sock(), 60_000, &send("s"));
+    let id = wait_event(&rx, |e| match e {
+        BridgeEvent::Send(p) => Some(p.id),
+        _ => None,
+    });
+    b.answer_send(
+        id,
+        patchroom_bridge::SendAnswer::Allow {
+            updated_input: Some(json!({"channel_id":"C1","text":"Ship it today"})),
+        },
+    )
+    .unwrap();
+    let (out, _, _) = run.finish(Duration::from_secs(10));
+    let v: Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "allow");
+    assert_eq!(
+        v["hookSpecificOutput"]["updatedInput"]["text"],
+        "Ship it today"
+    );
+}
+
+#[test]
+fn denied_send_carries_the_reason_and_shutdown_denies_too() {
+    let dir = Dir::new();
+    let b = bridge(&dir);
+    let rx = b.subscribe();
+    let run = spawn_gate(&dir.sock(), 60_000, &send("s"));
+    let id = wait_event(&rx, |e| match e {
+        BridgeEvent::Send(p) => Some(p.id),
+        _ => None,
+    });
+    b.answer_send(
+        id,
+        patchroom_bridge::SendAnswer::Deny {
+            message: "Not in #general, please".into(),
+        },
+    )
+    .unwrap();
+    let (out, _, _) = run.finish(Duration::from_secs(10));
+    assert_eq!(
+        decision(&out),
+        ("deny".into(), "Not in #general, please".into())
+    );
+
+    let run = spawn_gate(&dir.sock(), 60_000, &send("s"));
+    wait_event(&rx, |e| matches!(e, BridgeEvent::Send(_)).then_some(()));
+    b.shutdown();
+    let (out, _, _) = run.finish(Duration::from_secs(10));
+    let (d, why) = decision(&out);
+    assert_eq!(d, "deny");
+    assert!(why.contains("quit"), "{why}");
+}
+
+#[test]
+fn an_interrupt_denies_a_held_send() {
+    let dir = Dir::new();
+    let b = bridge(&dir);
+    let rx = b.subscribe();
+    let run = spawn_gate(&dir.sock(), 60_000, &send("sess-i"));
+    wait_event(&rx, |e| matches!(e, BridgeEvent::Send(_)).then_some(()));
+    // The turn ends (Esc in the TUI fires Stop) with the send unanswered.
+    let (out, _, _) = Run::spawn(
+        &dir.sock(),
+        2_000,
+        &json!({"hook_event_name":"Stop","session_id":"sess-i"}).to_string(),
+    )
+    .finish(Duration::from_secs(10));
+    assert!(out.is_empty());
+    let (out, _, _) = run.finish(Duration::from_secs(10));
+    let (d, why) = decision(&out);
+    assert_eq!(d, "deny");
+    assert!(why.contains("interrupted"), "{why}");
+}

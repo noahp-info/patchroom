@@ -172,6 +172,28 @@ pub struct PlanPrompt {
     pub tui_shown: bool,
 }
 
+/// A tool that sends as the user (Slack, Discord) waits behind the send gate.
+///
+/// The hook was registered by the send gate (`--gate`), so it never lets the call through
+/// without a chat answer: every release that is not an approval denies the call.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SendPrompt {
+    /// Prompt id to pass to `answer_send`.
+    pub id: PromptId,
+    /// The session.
+    pub session: SessionRef,
+    /// The gated tool.
+    pub tool_name: String,
+    /// Tool input.
+    pub tool_input: Value,
+    /// Tool use id from the `PreToolUse` payload.
+    pub tool_use_id: Option<String>,
+    /// Session working directory.
+    pub cwd: Option<String>,
+    /// Permission mode the CLI reported.
+    pub permission_mode: Option<String>,
+}
+
 /// A prompt left the pending table.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PromptResolved {
@@ -231,6 +253,8 @@ pub enum BridgeEvent {
     Question(QuestionPrompt),
     /// A plan approval awaits a chat answer.
     Plan(PlanPrompt),
+    /// A send-type tool waits behind the send gate.
+    Send(SendPrompt),
     /// A pending prompt was resolved.
     Resolved(PromptResolved),
     /// The statusLine wrapper reported a render.

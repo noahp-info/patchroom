@@ -65,6 +65,11 @@ pub enum ClientMessage {
         /// How long the hook will wait for a reply, in milliseconds.
         #[serde(default)]
         wait_ms: u64,
+        /// The send gate registered this hook (`patchroom-hook --gate`): a `PreToolUse` for a
+        /// tool that sends as the user. The bridge holds it for an approval card and never
+        /// lets it through without one (fails closed).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        gate: bool,
         /// The hook JSON exactly as the CLI sent it on stdin.
         payload: Value,
     },
@@ -206,6 +211,7 @@ mod tests {
             hook_pid: 7,
             ppid: 6,
             wait_ms: 1000,
+            gate: false,
             payload: json!({"hook_event_name": "Stop"}),
         };
         let mut out = Vec::new();
@@ -215,6 +221,20 @@ mod tests {
         assert!(line.contains("\"v\":1"));
         assert!(line.contains("\"type\":\"hook\""));
         assert_eq!(parse_client_line(&line).unwrap(), msg);
+        assert!(!line.contains("gate"), "an ungated hook frame is unchanged");
+    }
+
+    #[test]
+    fn gate_flag_round_trips_and_defaults_off() {
+        let line = r#"{"v":1,"type":"hook","gate":true,"payload":{}}"#;
+        match parse_client_line(line).unwrap() {
+            ClientMessage::Hook { gate, .. } => assert!(gate),
+            other => panic!("{other:?}"),
+        }
+        match parse_client_line(r#"{"v":1,"type":"hook","payload":{}}"#).unwrap() {
+            ClientMessage::Hook { gate, .. } => assert!(!gate),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

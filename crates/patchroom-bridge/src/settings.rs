@@ -28,6 +28,9 @@ pub struct HookSettings {
     pub ask_wait: Duration,
     /// The statusLine wrapper, when the launch should tee the status line to the bridge.
     pub statusline: Option<StatuslineWrap>,
+    /// The send gate's `PreToolUse` matcher (an anchored regex over tool names), when the
+    /// Labs flag is on. Its hook runs with `--gate`, so it fails closed.
+    pub send_gate: Option<String>,
 }
 
 /// The statusLine wrapper registered through `--settings`.
@@ -65,6 +68,7 @@ impl HookSettings {
             permission_wait: defaults.permission_wait,
             ask_wait: defaults.ask_wait,
             statusline: None,
+            send_gate: None,
         }
     }
 
@@ -74,6 +78,13 @@ impl HookSettings {
             binary: binary.into(),
             padding,
         });
+        self
+    }
+
+    /// Also register the send gate for tools matching `matcher` (see
+    /// `patchroom_prefs::messaging::matcher_regex`). `None` leaves it off.
+    pub fn with_send_gate(mut self, matcher: Option<String>) -> Self {
+        self.send_gate = matcher.filter(|m| !m.is_empty());
         self
     }
 
@@ -151,6 +162,16 @@ impl HookSettings {
                 "SessionStart": [self.entry(None, quick, quick_timeout)],
             }
         });
+        if let Some(m) = &self.send_gate {
+            // Waits like a question (no timeout in practice) and fails closed.
+            let mut e = self.entry(Some(m), self.ask_wait + HOOK_SLACK, ask_timeout);
+            if let Some(cmd) = e["hooks"][0]["command"].as_str() {
+                e["hooks"][0]["command"] = json!(format!("{cmd} --gate"));
+            }
+            if let Some(list) = settings["hooks"]["PreToolUse"].as_array_mut() {
+                list.push(e);
+            }
+        }
         if let Some(sl) = self.statusline_value() {
             settings["statusLine"] = sl;
         }
@@ -248,6 +269,34 @@ mod tests {
             .with_statusline("/w", None)
             .to_value();
         assert!(v["statusLine"].get("padding").is_none());
+    }
+
+    #[test]
+    fn send_gate_adds_a_failing_closed_pre_tool_use_entry_only_when_on() {
+        let off = HookSettings::new("/h", "/s").to_value();
+        assert_eq!(off["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
+        assert!(!off.to_string().contains("--gate"));
+        let m = "^(?:mcp__.*__slack_send_message)$".to_owned();
+        let v = HookSettings::new("/h", "/s")
+            .with_session_key("dm-1")
+            .with_send_gate(Some(m.clone()))
+            .to_value();
+        let pre = v["hooks"]["PreToolUse"].as_array().unwrap();
+        assert_eq!(pre.len(), 2);
+        assert_eq!(pre[0]["matcher"], "AskUserQuestion|ExitPlanMode");
+        assert_eq!(pre[1]["matcher"], m.as_str());
+        let cmd = pre[1]["hooks"][0]["command"].as_str().unwrap();
+        assert!(cmd.ends_with(" --gate"), "{cmd}");
+        assert!(cmd.contains("--session-key dm-1"));
+        // Same hold as a question: days, under Node's timer ceiling.
+        assert_eq!(pre[1]["hooks"][0]["timeout"], pre[0]["hooks"][0]["timeout"]);
+        // Only the gate entry carries the flag.
+        assert_eq!(v.to_string().matches("--gate").count(), 1);
+        // An empty matcher is no gate.
+        let v = HookSettings::new("/h", "/s")
+            .with_send_gate(Some(String::new()))
+            .to_value();
+        assert_eq!(v["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
     }
 
     #[test]
