@@ -249,7 +249,7 @@ fn create(app: &AppHandle, u: Url, r: Rect) -> Result<(), String> {
         });
     #[cfg(target_os = "macos")]
     if let Some(id) = shared(app).and_then(|s| s.store_id) {
-        builder = builder.data_store_identifier(id);
+        builder = builder.profile_identifier(id);
     }
     win.add_child(
         builder,
