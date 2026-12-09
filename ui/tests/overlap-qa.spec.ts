@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openWithDm, seedChat } from './helpers';
-import { expectNoOverlap, overlapFindings, ringFindings } from './qa';
+import { boxFindings, expectNoOverlap, overlapFindings, ringFindings } from './qa';
 
 /*
  * Overlap QA (CLAUDE.md, "UI work: overlap rule"). Every main surface at the minimum window,
  * a narrow split with the side pane open, and 1440, in light and dark:
  * nothing draws over anything else, text never clips silently, nothing scrolls sideways, and
- * outlined boxes keep ring room. Every overlay is opened with the side pane up, and the native
+ * outlined boxes keep ring room, and no outline sits inside another in one visual group
+ * (`boxFindings`, the box rule). Every overlay is opened with the side pane up, and the native
  * viewer must step aside for it (snapshot, hide) and come back (reveal) when it closes.
  */
 
@@ -119,8 +120,10 @@ for (const scheme of SCHEMES) {
       await page.emulateMedia({ colorScheme: scheme });
       await setup(page, size.width, size.height);
       const where = (s: string) => `${s} @ ${size.name} ${scheme}`;
-      const check = async (s: string, scope?: string) =>
+      const check = async (s: string, scope?: string) => {
         expect(await overlapFindings(page, { scope }), where(s)).toEqual([]);
+        expect(await boxFindings(page, scope ?? '.pr-app'), where(`${s} boxes`)).toEqual([]);
+      };
 
       if (size.pane) await openPane(page);
 
@@ -170,6 +173,14 @@ for (const scheme of SCHEMES) {
       await expect(page.getByTestId('dictation-notice')).toBeVisible();
       await check('dictation unavailable notice');
       await page.getByTestId('dictation-dismiss').click();
+
+      // The composer history hint above the strip, and the sound-hooks hint with its copy line.
+      for (const h of ['composer.history', 'sounds.hooks'] as const) {
+        await page.evaluate((x) => window.__PR_STORE__!.showHint(x), h);
+        await expect(page.locator(`[data-hint="${h}"]`)).toBeVisible();
+        await check(`${h} hint`);
+        await page.getByRole('button', { name: 'Dismiss hint' }).click();
+      }
 
       // The hover bar of a named row and of a continuation row (the tool rows).
       const named = page.locator('.msg.head[data-key]').first();
@@ -288,7 +299,25 @@ for (const scheme of SCHEMES) {
       // Every overlay draws over the pane: the native viewer steps aside for each.
       let mark = (await viewerLog(page)).length;
 
-      // Settings, every section.
+      // Settings, every section. Sounds shows the note on your own sound hooks (fixture hooks:
+      // one wrapper script, one inline command), found again when the section opens.
+      await page.evaluate(() => {
+        window.__PR_MOCK__!.soundHooks.push(
+          {
+            event: 'Stop',
+            command: '$HOME/.claude/sounds/play.sh stop',
+            source: 'user',
+            script: '$HOME/.claude/sounds/play.sh',
+            guarded: false,
+          },
+          {
+            event: 'Notification',
+            command: 'afplay /System/Library/Sounds/Glass.aiff -v 0.4',
+            source: 'project',
+            guarded: false,
+          },
+        );
+      });
       await page.keyboard.press('Meta+,');
       const dlg = page.getByRole('dialog', { name: 'Settings' });
       await expect(dlg).toBeVisible();
