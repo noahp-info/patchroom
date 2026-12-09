@@ -128,6 +128,22 @@ test.describe('mode picker', () => {
     expect(await cycles(page)).toBe(1);
   });
 
+  test('the picker stays on screen when its error line appears', async ({ page }) => {
+    await page.setViewportSize({ width: 880, height: 600 });
+    await idleChat(page, 'plan');
+    await page.evaluate(() => (window.__PR_MOCK__!.modeCycle = { plan: 'default' }));
+    await chip(page).click();
+    await picker(page).getByRole('option', { name: /Auto/ }).click();
+    await expect(page.getByTestId('mopick-switch')).toHaveAttribute('role', 'alert');
+    // It grew by the error line and moved up: its bottom keeps the 8px window margin.
+    await expect
+      .poll(async () => {
+        const b = (await picker(page).boundingBox())!;
+        return b.y + b.height;
+      })
+      .toBeLessThanOrEqual(593);
+  });
+
   test('never switches while Claude is busy', async ({ page }) => {
     const id = await idleChat(page, 'default');
     await page.evaluate((sid) => window.__PR_MOCK__!.setStatus(sid, 'busy'), id);
