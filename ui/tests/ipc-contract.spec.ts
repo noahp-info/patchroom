@@ -58,6 +58,7 @@ const P3_COMMANDS = [
   'session_reorder',
   'session_set_flags',
   'sound_hooks_detect',
+  'messaging_detect',
 ];
 /** The folder-section additions (the P3-FOLDER-SECTIONS build bar). */
 const FOLDER_COMMANDS = [
@@ -281,6 +282,7 @@ async function recordTauriCalls(): Promise<Call[]> {
         if (cmd === 'mark_add') return { id: 'm', conversationId: 'i', itemKey: 'k', kind: 'pin' };
         if (cmd === 'mark_list' || cmd === 'activity_list' || cmd === 'sound_hooks_detect')
           return [];
+        if (cmd === 'messaging_detect') return { servers: [], defaults: [] };
         if (cmd === 'search') return { hits: [], tookMs: 0 };
         if (cmd === 'search_reindex') return { docs: 0, tookMs: 0 };
         if (cmd === 'chat_locate') return { before: null };
@@ -343,6 +345,7 @@ async function recordTauriCalls(): Promise<Call[]> {
   await ipc.prefsGet();
   await ipc.prefsSet({ themeId: 'patch-bay' });
   await ipc.soundHooksDetect();
+  await ipc.messagingDetect();
   await ipc.notifyTest();
   await ipc.soundPacks();
   await ipc.soundFile('lab-glass', 'needs');

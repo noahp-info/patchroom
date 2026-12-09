@@ -246,6 +246,74 @@ for (const scheme of SCHEMES) {
         m.resolvePrompt(x, 'qa-rawp', 'interrupt');
       }, sid);
 
+      // The send gate: a pending send card (long channel, long message, a file), its confirm
+      // and edit stages, and an allowlist send's record.
+      await page.evaluate((x) => {
+        const m = window.__PR_MOCK__!;
+        const destination = {
+          provider: 'slack' as const,
+          workspace: 'acme-engineering-and-platform-operations',
+          channel: 'release-coordination-for-the-ledger-reconcile-migration',
+        };
+        const send = {
+          action: 'reply' as const,
+          destination,
+          thread: '1733700000.123456',
+          text: 'Ledger reconcile **passed** on staging. Each account now runs on its own, and the public API is unchanged. Shipping at 5pm unless someone objects in this thread.',
+          textField: 'text',
+          attachments: [
+            '/Users/alex/code/atlas/reports/ledger-reconcile-staging-run-2026-12-08.txt',
+          ],
+          session: { id: x, name: 'atlas: ledger reconcile per account' },
+          dontAsk: false,
+        };
+        m.emitPrompt(x, {
+          promptId: 'qa-send-auto',
+          kind: 'send',
+          toolName: 'mcp__plugin_slack_slack__slack_send_message',
+          toolInput: {},
+          send: {
+            ...send,
+            auto: { scope: 'folder', target: '/Users/alex/code/atlas', destination },
+          },
+        });
+        m.resolvePrompt(x, 'qa-send-auto', 'chat');
+        m.emitPrompt(x, {
+          promptId: 'qa-send',
+          kind: 'send',
+          toolName: 'mcp__plugin_slack_slack__slack_reply_to_thread',
+          toolInput: {},
+          send,
+        });
+      }, sid);
+      const sendCard = page.locator('.ask[data-kind="send"][data-state="pending"]');
+      await sendCard.scrollIntoViewIfNeeded();
+      await check('send card');
+      expect(await ringFindings(page, '.chat .send-ask'), where('send card rings')).toEqual([]);
+      // Another hint may hold the one slot: clear it, then show this one (forced, not once).
+      await page.evaluate(() => {
+        const st = window.__PR_STORE__!;
+        st.dismissHint();
+        st.showHint('messaging.gate', null, false);
+      });
+      await expect(page.locator('[data-hint="messaging.gate"]')).toBeVisible();
+      await check('send gate first-use hint');
+      await page.getByRole('button', { name: 'Dismiss hint' }).click();
+      await sendCard.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(sendCard).toHaveAttribute('data-stage', 'confirm');
+      await check('send card confirm');
+      await sendCard.getByRole('button', { name: 'Back' }).click();
+      await sendCard.getByRole('button', { name: 'Edit' }).click();
+      await expect(sendCard).toHaveAttribute('data-stage', 'edit');
+      await check('send card edit');
+      const autoCard = page.locator('.ask[data-kind="send"][data-state="resolved"]');
+      await autoCard.scrollIntoViewIfNeeded();
+      await check('send card sent by a rule');
+      await page.evaluate((x) => window.__PR_MOCK__!.resolvePrompt(x, 'qa-send', 'interrupt'), sid);
+      // The tall cards push the named rows out of the log's window: go back to the top.
+      await page.getByTestId('chat-log').evaluate((el) => el.scrollTo({ top: 0 }));
+      await expect(page.locator('.msg.head[data-key]').first()).toBeAttached();
+
       // A chat draft and the switch to the terminal: first the one-time hint (carry off), then
       // the "Draft moved" note (carry on), each over the terminal view.
       const box = page.getByTestId('composer-input');
@@ -335,6 +403,43 @@ for (const scheme of SCHEMES) {
           [],
         );
       }
+      // Labs with the send gate on: found servers, gated tools, a rule and a skip-confirm entry.
+      await page.evaluate(() => {
+        const m = window.__PR_MOCK__!;
+        m.messagingScan.servers = [
+          {
+            name: 'slack@claude-plugins-official',
+            provider: 'slack',
+            source: 'plugin',
+            path: '/Users/alex/.claude/plugins/slack/.mcp.json',
+            prefix: 'mcp__plugin_slack_slack__',
+            gated: ['mcp__plugin_slack_slack__slack_send_message'],
+          },
+          {
+            name: 'discord-community-and-release-announcements',
+            provider: 'discord',
+            source: 'project',
+            path: '/Users/alex/code/atlas/.mcp.json',
+            prefix: 'mcp__discord-community-and-release-announcements__',
+            gated: ['mcp__discord-community-and-release-announcements__send_message'],
+          },
+        ];
+      });
+      await dlg
+        .getByRole('navigation', { name: 'Settings sections' })
+        .getByRole('button', { name: 'Labs', exact: true })
+        .click();
+      await dlg.getByTestId('labs-sendgate').check();
+      await expect(dlg.getByTestId('labs-servers')).toBeVisible();
+      await dlg.getByRole('radio', { name: 'Folder' }).check();
+      await dlg.getByTestId('labs-allow-folder').fill('/Users/alex/code/atlas');
+      await dlg.getByTestId('labs-allow-channel').fill('release-coordination-for-the-ledger');
+      await dlg.getByTestId('labs-allow-add').click();
+      await expect(dlg.getByTestId('labs-allow')).toBeVisible();
+      await check('Settings > Labs, gate on', '.prefs');
+      expect(await ringFindings(page, '.prefs__main'), where('Labs rings')).toEqual([]);
+      await dlg.getByTestId('labs-sendgate').uncheck();
+
       // Settings search: results, then a chosen row with its flash ring.
       await page.keyboard.press('Meta+f');
       await page.keyboard.type('font');
