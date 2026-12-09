@@ -86,7 +86,9 @@ where
         .map_err(|e| e.to_string())
 }
 
-/// `session_create {cwd, command?, args?, name?, cols?, rows?} -> {id}`.
+/// `session_create {cwd, command?, args?, name?, cols?, rows?, permissionMode?} -> {id}`.
+/// `permissionMode` becomes claude's `--permission-mode` (known modes only).
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn session_create(
     state: State<'_, SessionManager>,
@@ -96,6 +98,7 @@ pub async fn session_create(
     name: Option<String>,
     cols: Option<u16>,
     rows: Option<u16>,
+    permission_mode: Option<String>,
 ) -> CmdResult<Created> {
     let m = state.inner().clone();
     let req = CreateRequest {
@@ -105,6 +108,7 @@ pub async fn session_create(
         name,
         cols,
         rows,
+        permission_mode,
     };
     let id = blocking(move || m.create(&req)).await?;
     Ok(Created { id })
