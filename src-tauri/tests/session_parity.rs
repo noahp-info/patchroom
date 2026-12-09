@@ -1042,6 +1042,33 @@ fn the_send_gate_is_registered_only_with_the_labs_flag_on() {
     e.m.shutdown();
 }
 
+/// The mode picker's `--permission-mode` never drops the gate: every mode it can set
+/// launches with the `--gate` PreToolUse hook (S4: the hook's deny holds in each mode).
+#[test]
+fn the_send_gate_is_registered_in_every_permission_mode() {
+    let e = env("printf '> \\r\\n'\nsleep 60");
+    e.m.prefs_set(&json!({"messaging": {"gate": true}}))
+        .unwrap();
+    for mode in patchroom_prefs::PERMISSION_MODES {
+        let id =
+            e.m.create(&CreateRequest {
+                cwd: e.home.to_string_lossy().into_owned(),
+                permission_mode: Some(mode.into()),
+                ..CreateRequest::default()
+            })
+            .unwrap();
+        let s: Value = serde_json::from_str(&launch_settings(&e, &id)).unwrap();
+        let pre = s["hooks"]["PreToolUse"].as_array().unwrap();
+        assert!(
+            pre.iter().any(|h| h["hooks"][0]["command"]
+                .as_str()
+                .is_some_and(|c| c.ends_with("--gate"))),
+            "{mode}: no gate hook"
+        );
+    }
+    e.m.shutdown();
+}
+
 #[test]
 fn a_gated_send_shows_a_card_and_edit_or_deny_answer_the_hook() {
     let e = env("printf '> \\r\\n'\nsleep 60");
