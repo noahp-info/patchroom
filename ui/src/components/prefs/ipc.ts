@@ -6,6 +6,7 @@ import type {
   HistoryGroup,
   ModelCatalog,
   ModelPrefs,
+  PermissionModePrefs,
   ModuleLabel,
   UpdateInfo,
   UpdatePrefs,
@@ -167,6 +168,8 @@ export interface Prefs {
   dictation?: DictationPrefs;
   /** The History panel's grouping. */
   history?: { groupBy: HistoryGroup };
+  /** The permission mode new sessions start in (Settings > Permissions). */
+  permissionModes?: PermissionModePrefs;
 }
 
 export type LinkTarget = 'patchroom' | 'browser';

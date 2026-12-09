@@ -1081,3 +1081,23 @@
   margin: 0;
   color: var(--muted);
 }
+
+/* Permissions: the starting mode, and the confirm before bypass. */
+.pm-default select {
+  max-width: 280px;
+}
+/* The one destructive answer in the confirm: a red fill, no outline. */
+.prefs .btn.pm-danger,
+.pm-confirm .btn.pm-danger {
+  border: 0;
+  background: var(--err-text);
+  color: var(--surface);
+  font-weight: 600;
+}
+.pm-confirm .btn.pm-danger:hover,
+.pm-confirm .btn.pm-danger:focus-visible {
+  background: color-mix(in srgb, var(--err-text) 88%, var(--fg));
+}
+.pm-confirm .restart__why {
+  margin-bottom: 0;
+}
