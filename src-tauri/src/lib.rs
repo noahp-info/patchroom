@@ -244,7 +244,7 @@ fn open_main_window(app: &tauri::App) -> tauri::Result<()> {
     let over = std::env::var("PATCHROOM_DATA_DIR").ok();
     if let Some(id) = webview_store_id(over.as_deref()) {
         if cfg!(target_os = "macos") {
-            b = b.data_store_identifier(id);
+            b = b.profile_identifier(id);
         } else if let Some(dir) = over.as_deref() {
             b = b.data_directory(PathBuf::from(dir).join("webview"));
         }

@@ -8,13 +8,12 @@
 
 use std::io::Cursor;
 
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error as SymError;
-use symphonia::core::formats::FormatOptions;
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
 
 /// Mean level every sound is brought to, in dBFS.
 pub const TARGET_MEAN_DB: f64 = -22.0;
@@ -48,32 +47,29 @@ pub fn measure(bytes: &[u8], ext: &str) -> Option<Loudness> {
     let mss = MediaSourceStream::new(Box::new(Cursor::new(bytes.to_vec())), Default::default());
     let mut hint = Hint::new();
     hint.with_extension(ext);
-    let probed = symphonia::default::get_probe()
-        .format(
+    let mut format = symphonia::default::get_probe()
+        .probe(
             &hint,
             mss,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
+            FormatOptions::default(),
+            MetadataOptions::default(),
         )
         .ok()?;
-    let mut format = probed.format;
-    let track = format
-        .tracks()
-        .iter()
-        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)?;
+    let track = format.default_track(TrackType::Audio)?;
     let track_id = track.id;
+    let params = track.codec_params.as_ref()?.audio()?;
     let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
+        .make_audio_decoder(params, &AudioDecoderOptions::default())
         .ok()?;
     let (mut sum_sq, mut n, mut peak) = (0.0f64, 0u64, 0.0f64);
-    let mut buf: Option<SampleBuffer<f32>> = None;
+    let mut buf: Vec<f32> = Vec::new();
     while n < MAX_SAMPLES {
         let packet = match format.next_packet() {
-            Ok(p) => p,
-            Err(SymError::IoError(_) | SymError::ResetRequired) => break,
+            Ok(Some(p)) => p,
+            Ok(None) | Err(SymError::IoError(_) | SymError::ResetRequired) => break,
             Err(_) => return None,
         };
-        if packet.track_id() != track_id {
+        if packet.track_id != track_id {
             continue;
         }
         let decoded = match decoder.decode(&packet) {
@@ -81,14 +77,9 @@ pub fn measure(bytes: &[u8], ext: &str) -> Option<Loudness> {
             Err(SymError::DecodeError(_)) => continue,
             Err(_) => break,
         };
-        let b = buf.get_or_insert_with(|| {
-            SampleBuffer::<f32>::new(decoded.capacity() as u64, *decoded.spec())
-        });
-        if (decoded.capacity() as u64) > b.capacity() as u64 {
-            *b = SampleBuffer::<f32>::new(decoded.capacity() as u64, *decoded.spec());
-        }
-        b.copy_interleaved_ref(decoded);
-        for s in b.samples() {
+        buf.resize(decoded.samples_interleaved(), 0.0);
+        decoded.copy_to_slice_interleaved(&mut buf);
+        for s in &buf {
             let v = f64::from(*s);
             sum_sq += v * v;
             peak = peak.max(v.abs());
