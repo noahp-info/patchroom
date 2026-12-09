@@ -9,6 +9,7 @@ import { LinksSection } from './LinksSection.tsx';
 import { ModelsSection } from './ModelsSection.tsx';
 import { PermissionsSection } from './PermissionsSection.tsx';
 import { UpdatesSection } from './UpdatesSection.tsx';
+import { LabsSection } from './LabsSection.tsx';
 import { NotificationsSection } from './NotificationsSection.tsx';
 import { StatusBarSection } from './StatusBarSection.tsx';
 import { SoundsSection } from './SoundsSection.tsx';
@@ -294,6 +295,7 @@ export function PrefsPane({
             {tab === 'models' && <ModelsSection dms={dms} sections={sections} />}
             {tab === 'permissions' && <PermissionsSection sections={sections} />}
             {tab === 'updates' && <UpdatesSection />}
+            {tab === 'labs' && <LabsSection dms={dms} />}
             {tab === 'accounts' && <AccountsSection />}
           </PrefsNavContext.Provider>
         </div>

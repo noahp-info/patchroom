@@ -9,9 +9,12 @@
 //!   the bridge is absent, or when its own wait deadline passes. A watchdog thread
 //!   enforces the deadline even if a read hangs. It never relies on SIGTERM.
 //! * It fails open. On any error it prints nothing and exits 0, so the CLI's TUI decides.
+//!   The one exception is `--gate` (the send gate's `PreToolUse` entry, for tools that send
+//!   as the user): there every failure (no bridge, a timeout, no decision, unreadable input)
+//!   prints a deny with a reason. A gated send never goes out without an approval.
 //! * It prints nothing on stderr, because the CLI may surface hook stderr to the user.
 //!
-//! Usage: `patchroom-hook --socket <path> [--wait-ms <n>] [--session-key <key>]`.
+//! Usage: `patchroom-hook --socket <path> [--wait-ms <n>] [--session-key <key>] [--gate]`.
 //! `PATCHROOM_BRIDGE_SOCKET` and `PATCHROOM_SESSION` are fallbacks for the first and last.
 //!
 //! Browser mode: `patchroom-hook <http(s) url>`. Patchroom sets `BROWSER` to this binary for
@@ -23,6 +26,7 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::parent_id;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -44,6 +48,29 @@ struct Args {
     socket: Option<PathBuf>,
     wait_ms: u64,
     session_key: Option<String>,
+    /// The send gate: fail closed.
+    gate: bool,
+}
+
+/// Why the gate denies when the bridge gave no decision.
+const GATE_DENY_REASON: &str = "Patchroom's send gate blocked this message: Patchroom did not answer, so nobody approved it. Nothing was sent. Ask the person to open Patchroom and try again.";
+
+/// Set once something went to stdout, so the watchdog and the main path never both print.
+static PRINTED: AtomicBool = AtomicBool::new(false);
+
+/// Print one decision, once.
+fn emit(output: &Value) {
+    if PRINTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{output}");
+    let _ = out.flush();
+}
+
+/// The deny a gated hook prints when the bridge gave no decision.
+fn gate_deny() -> Value {
+    patchroom_bridge::send_deny_output(GATE_DENY_REASON)
 }
 
 fn parse_args<I: Iterator<Item = String>>(
@@ -55,6 +82,7 @@ fn parse_args<I: Iterator<Item = String>>(
         socket: env_socket.filter(|s| !s.is_empty()).map(PathBuf::from),
         wait_ms: DEFAULT_WAIT_MS,
         session_key: env_session.filter(|s| !s.is_empty()),
+        gate: false,
     };
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -65,6 +93,7 @@ fn parse_args<I: Iterator<Item = String>>(
                 }
             }
             "--session-key" => args.session_key = it.next().filter(|s| !s.is_empty()),
+            "--gate" => args.gate = true,
             _ => {}
         }
     }
@@ -94,6 +123,7 @@ fn exchange(args: &Args, payload: Value, deadline: Instant) -> Option<Value> {
         hook_pid: std::process::id(),
         ppid: parent_id(),
         wait_ms: args.wait_ms,
+        gate: args.gate,
         payload,
     };
     protocol::write_frame(&mut stream, &msg).ok()?;
@@ -107,22 +137,21 @@ fn exchange(args: &Args, payload: Value, deadline: Instant) -> Option<Value> {
     }
 }
 
-fn run() -> Option<Value> {
-    let args = parse_args(
-        std::env::args().skip(1),
-        std::env::var("PATCHROOM_BRIDGE_SOCKET").ok(),
-        std::env::var("PATCHROOM_SESSION").ok(),
-    );
+fn run(args: &Args) -> Option<Value> {
     let deadline = Instant::now() + Duration::from_millis(args.wait_ms) + STDIN_TIMEOUT;
-    // Last line of defence: leave even if a syscall hangs.
+    let gate = args.gate;
+    // Last line of defence: leave even if a syscall hangs. A gated send denies first.
     std::thread::spawn(move || {
         std::thread::sleep(deadline.saturating_duration_since(Instant::now()) + WATCHDOG_GRACE);
+        if gate {
+            emit(&gate_deny());
+        }
         std::process::exit(0);
     });
     let input = read_stdin_bounded()?;
     let payload: Value = serde_json::from_str(&input).ok()?;
     let wait_deadline = Instant::now() + Duration::from_millis(args.wait_ms);
-    exchange(&args, payload, wait_deadline)
+    exchange(args, payload, wait_deadline)
 }
 
 /// The URL when invoked as `$BROWSER <url>`.
@@ -172,10 +201,16 @@ fn main() -> ExitCode {
         open_url(&url);
         return ExitCode::SUCCESS;
     }
-    if let Some(output) = run() {
-        let mut out = std::io::stdout().lock();
-        let _ = writeln!(out, "{output}");
-        let _ = out.flush();
+    let args = parse_args(
+        std::env::args().skip(1),
+        std::env::var("PATCHROOM_BRIDGE_SOCKET").ok(),
+        std::env::var("PATCHROOM_SESSION").ok(),
+    );
+    match run(&args) {
+        Some(output) => emit(&output),
+        // Fail closed for the send gate; everything else fails open (prints nothing).
+        None if args.gate => emit(&gate_deny()),
+        None => {}
     }
     ExitCode::SUCCESS
 }
@@ -210,9 +245,11 @@ mod tests {
             Args {
                 socket: Some("/s".into()),
                 wait_ms: 500,
-                session_key: Some("dm-1".into())
+                session_key: Some("dm-1".into()),
+                gate: false,
             }
         );
+        assert!(parse_args(a(&["--socket", "/s", "--gate"]), None, None).gate);
     }
 
     #[test]
@@ -243,6 +280,17 @@ mod tests {
         // The bridge's question hold fits under the clamp.
         let hold = patchroom_bridge::ASK_HOLD.as_millis() as u64;
         assert!(hold < MAX_WAIT_MS);
+    }
+
+    #[test]
+    fn gate_deny_is_a_pre_tool_use_deny_with_a_reason() {
+        let v = gate_deny();
+        assert_eq!(v["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+        assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert!(v["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap()
+            .contains("Nothing was sent"));
     }
 
     #[test]

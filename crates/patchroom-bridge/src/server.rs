@@ -17,8 +17,8 @@ use serde_json::{json, Value};
 use crate::agents::AgentsSource;
 use crate::events::{
     BridgeEvent, HookRecord, NeedsKind, OpenUrlRecord, PermissionPrompt, PlanPrompt, PromptId,
-    PromptResolved, Question, QuestionPrompt, Resolution, SessionRef, Status, StatusEvent,
-    StatusSource, StatuslineRecord,
+    PromptResolved, Question, QuestionPrompt, Resolution, SendPrompt, SessionRef, Status,
+    StatusEvent, StatusSource, StatuslineRecord,
 };
 use crate::hookinfo::HookInfo;
 use crate::protocol::{self, ClientMessage, ServerMessage};
@@ -127,6 +127,44 @@ pub enum PermissionAnswer {
     },
 }
 
+/// A chat decision for a send held by the send gate.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SendAnswer {
+    /// Let the call run. `updated_input` replaces the tool input (an edited message).
+    Allow {
+        /// The edited tool input, or `None` to send as the agent wrote it.
+        updated_input: Option<Value>,
+    },
+    /// Block the call. The reason goes back to the model.
+    Deny {
+        /// Reason handed to the model.
+        message: String,
+    },
+}
+
+/// The hook output that blocks a gated send, with the reason shown to the model.
+#[must_use]
+pub fn send_deny_output(reason: &str) -> Value {
+    json!({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": reason,
+    }})
+}
+
+/// Why a gated send was blocked without an answer from the person.
+fn send_release_reason(r: Resolution) -> &'static str {
+    match r {
+        Resolution::NoChat => "Patchroom's send gate blocked this message: no Patchroom window is open to approve it. Nothing was sent.",
+        Resolution::TurnEnded => "Patchroom's send gate blocked this message: the turn was interrupted before anyone approved it. Nothing was sent.",
+        Resolution::Shutdown => "Patchroom's send gate blocked this message: Patchroom quit before anyone approved it. Nothing was sent.",
+        Resolution::Timeout => "Patchroom's send gate blocked this message: nobody approved it in time. Nothing was sent.",
+        Resolution::HookGone | Resolution::Terminal | Resolution::Chat => {
+            "Patchroom's send gate blocked this message: it was not approved. Nothing was sent."
+        }
+    }
+}
+
 /// Answers to an AskUserQuestion prompt: question text to chosen option label.
 ///
 /// For multi-select questions join labels with a comma (see [`QuestionAnswers::join_multi`]).
@@ -171,6 +209,8 @@ pub enum PendingKind {
     Question,
     /// ExitPlanMode plan approval.
     Plan,
+    /// A send-type tool held by the send gate.
+    Send,
 }
 
 /// Snapshot of one pending prompt.
@@ -374,6 +414,29 @@ impl Bridge {
     /// prompt is already gone.
     pub fn release(&self, id: PromptId, resolution: Resolution) -> bool {
         self.inner.resolve(id, Outcome::Release, resolution)
+    }
+
+    /// Answer a send held by the send gate. First answer wins.
+    ///
+    /// Allow returns `permissionDecision: allow` (with `updatedInput` for an edited message);
+    /// deny returns `permissionDecision: deny` with the reason for the model.
+    pub fn answer_send(&self, id: PromptId, answer: SendAnswer) -> Result<(), AnswerError> {
+        self.inner.answer(id, PendingKind::Send, |_| {
+            Ok(match &answer {
+                SendAnswer::Allow { updated_input } => {
+                    let mut out = json!({
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "allow",
+                        "permissionDecisionReason": "Approved in Patchroom.",
+                    });
+                    if let Some(input) = updated_input {
+                        out["updatedInput"] = input.clone();
+                    }
+                    json!({ "hookSpecificOutput": out })
+                }
+                SendAnswer::Deny { message } => send_deny_output(message),
+            })
+        })
     }
 
     /// Answer a pending AskUserQuestion prompt. First answer wins.
@@ -602,8 +665,9 @@ fn serve_connection(inner: &Arc<Inner>, stream: UnixStream) {
             hook_pid: _,
             ppid,
             wait_ms,
+            gate,
             payload,
-        }) => inner.handle_hook(&stream, session_key, ppid, wait_ms, payload),
+        }) => inner.handle_hook(&stream, session_key, ppid, wait_ms, gate, payload),
         Ok(ClientMessage::Statusline {
             session_key,
             payload,
@@ -728,9 +792,18 @@ impl Inner {
         session_key: Option<String>,
         ppid: u32,
         wait_ms: u64,
+        gate: bool,
         payload: Value,
     ) -> ServerMessage {
         let Some(info) = HookInfo::from_payload(&payload) else {
+            if gate {
+                return ServerMessage::Decision {
+                    output: Some(send_deny_output(
+                        "Patchroom's send gate blocked this message: the hook input was unreadable. Nothing was sent.",
+                    )),
+                    resolution: Resolution::NoChat,
+                };
+            }
             return ServerMessage::Error {
                 message: "payload has no hook_event_name".into(),
             };
@@ -743,10 +816,19 @@ impl Inner {
             transcript_path: info.transcript_path.clone(),
         }));
         self.observe_for_arbiter(&info);
-        if let Some(status) = status_for(&info) {
+        let gated = gate && info.event == "PreToolUse";
+        if gated {
+            self.set_status(
+                &session,
+                Status::NeedsYou(NeedsKind::Permission),
+                StatusSource::Hook,
+            );
+        } else if let Some(status) = status_for(&info) {
             self.set_status(&session, status, StatusSource::Hook);
         }
         let (kind, tui_shown) = match info.event.as_str() {
+            // The send gate registered this hook: hold it for an approval card.
+            "PreToolUse" if gated => (PendingKind::Send, false),
             // A question or plan that reaches the permission path (its PreToolUse hold ended,
             // or never ran) is still a question or plan card. The TUI shows the picker or
             // dialog meanwhile. When the TUI just took the call over from a PreToolUse hold,
@@ -770,8 +852,11 @@ impl Inner {
             _ => return ServerMessage::Ack,
         };
         if !self.chat_attached.load(Ordering::SeqCst) {
+            // Fails open to the TUI, except a gated send, which fails closed.
+            let output = (kind == PendingKind::Send)
+                .then(|| send_deny_output(send_release_reason(Resolution::NoChat)));
             return ServerMessage::Decision {
-                output: None,
+                output,
                 resolution: Resolution::NoChat,
             };
         }
@@ -789,7 +874,8 @@ impl Inner {
     ) -> ServerMessage {
         let configured = match kind {
             PendingKind::Permission => self.config.permission_wait,
-            PendingKind::Question | PendingKind::Plan => self.config.ask_wait,
+            // A gated send waits like a question: it never times out to allow.
+            PendingKind::Question | PendingKind::Plan | PendingKind::Send => self.config.ask_wait,
         };
         // Always answer before the hook's own deadline.
         let hook_bound = Duration::from_millis(wait_ms).saturating_sub(Duration::from_millis(250));
@@ -832,6 +918,15 @@ impl Inner {
                 tool_input: info.tool_input.clone(),
                 wait,
                 tui_shown,
+            }),
+            PendingKind::Send => BridgeEvent::Send(SendPrompt {
+                id,
+                session: session.clone(),
+                tool_name: info.tool_name.clone().unwrap_or_default(),
+                tool_input: info.tool_input.clone(),
+                tool_use_id: info.tool_use_id.clone(),
+                cwd: info.cwd.clone(),
+                permission_mode: info.permission_mode.clone(),
             }),
             PendingKind::Question => BridgeEvent::Question(QuestionPrompt {
                 id,
@@ -891,6 +986,13 @@ impl Inner {
                 break (Outcome::Release, r);
             }
         };
+        if kind == PendingKind::Send && !matches!(outcome, Outcome::Answer(_)) {
+            // Fail closed: a gated send leaves only with an approval.
+            return ServerMessage::Decision {
+                output: Some(send_deny_output(send_release_reason(resolution))),
+                resolution,
+            };
+        }
         match outcome {
             Outcome::Answer(v) => ServerMessage::Decision {
                 output: Some(v),
@@ -914,7 +1016,8 @@ impl Inner {
                 resolution,
                 Resolution::Chat | Resolution::Terminal | Resolution::TurnEnded
             );
-        if to_tui && p.kind != PendingKind::Permission && !p.tui_shown {
+        let holds_tui = matches!(p.kind, PendingKind::Question | PendingKind::Plan);
+        if to_tui && holds_tui && !p.tui_shown {
             // The TUI takes this call over now. Its PermissionRequest is the user's.
             let mut handed = lock(&self.handed);
             handed.retain(|h| h.at.elapsed() < HANDED_TTL);

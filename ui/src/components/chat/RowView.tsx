@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import type { ChatItem, MarkKind, PromptAnswer, SubagentItem } from '../../ipc';
+import type { ChatItem, MarkKind, PromptAnswer, SendDestination, SubagentItem } from '../../ipc';
 import { emojiName } from '../../lib/emoji';
 import { EmojiPicker } from '../EmojiPicker';
 import { Floating } from '../Floating';
@@ -24,6 +24,8 @@ export interface RowActions {
   /** "Answer in terminal": hand the prompt to the TUI and show the terminal. */
   handoff(promptId: string): void;
   answer(promptId: string, answer: PromptAnswer): void;
+  /** A send card's "Don't ask next time": remember the destination in Settings > Labs. */
+  dontAsk?(dest: SendDestination): void;
   /** Pin, save or react; a second call with the same arguments removes the mark. */
   toggleMark(itemKey: string, kind: MarkKind, emoji?: string): void;
   /** Copy the item's text. Resolves false when the clipboard refused. */
@@ -566,6 +568,7 @@ function RowViewInner({ row, expanded, actions, decor }: RowViewProps) {
           <AskWidget
             prompt={row.prompt}
             onAnswer={(a) => actions.answer(row.prompt.promptId, a)}
+            onDontAsk={actions.dontAsk}
             onTerminal={() => actions.handoff(row.prompt.promptId)}
             onShowTerminal={actions.showTerminal}
           />

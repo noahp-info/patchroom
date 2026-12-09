@@ -401,6 +401,8 @@ pub struct Prefs {
     pub dictation: crate::dictation::DictationPrefs,
     /// The History panel.
     pub history: HistoryPrefs,
+    /// Settings > Labs > Agent send gate (messaging M1). Off by default.
+    pub messaging: crate::messaging::Messaging,
     /// The permission mode new sessions start in, with folder and section overrides.
     pub permission_modes: crate::modes::PermissionModes,
 }
@@ -540,6 +542,7 @@ impl Default for Prefs {
             fonts: Fonts::default(),
             dictation: crate::dictation::DictationPrefs::default(),
             history: HistoryPrefs::default(),
+            messaging: crate::messaging::Messaging::default(),
             permission_modes: crate::modes::PermissionModes::default(),
         }
     }
@@ -769,6 +772,7 @@ impl Prefs {
         self.models.validate()?;
         self.fonts.validate()?;
         self.dictation.validate()?;
+        self.messaging.validate()?;
         self.permission_modes.validate()?;
         if self.status_bar.labels.len() > 32 || self.status_bar.labels.values().any(|l| !l.valid())
         {

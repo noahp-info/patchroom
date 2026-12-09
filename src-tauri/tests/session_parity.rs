@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use patchroom_bridge::{AgentEntry, AgentsSource};
 use patchroom_lib::events::{EventSink, UiEvent};
 use patchroom_lib::manager::{
-    CreateRequest, Manager, ManagerConfig, SendOutcome, SessionManager, TerminalOps,
+    CreateRequest, Manager, ManagerConfig, PromptAnswer, SendOutcome, SessionManager, TerminalOps,
 };
 use serde_json::{json, Value};
 
@@ -982,5 +982,222 @@ fn opening_from_history_a_session_that_runs_elsewhere_mirrors_it() {
     assert!(dm.mirror.is_some(), "a mirror, not a process");
     std::thread::sleep(Duration::from_millis(600));
     assert_eq!(e.starts(), 0, "claude was started");
+    e.m.shutdown();
+}
+
+// ---- the send gate (Settings > Labs, messaging M1) ----
+
+/// Hold a gated Slack send for DM `key`, as `patchroom-hook --gate` would.
+fn open_gated_send(sock: &Path, key: &str, input: Value) -> std::os::unix::net::UnixStream {
+    let mut s = std::os::unix::net::UnixStream::connect(sock).unwrap();
+    let line = json!({"v":1,"type":"hook","session_key":key,"hook_pid":1,"ppid":0,
+        "wait_ms":30000,"gate":true,
+        "payload":{"hook_event_name":"PreToolUse",
+            "session_id":"00000000-0000-4000-8000-0000000000cc","tool_use_id":"toolu_gate1",
+            "tool_name":"mcp__plugin_slack_slack__slack_send_message",
+            "tool_input":input,"cwd":"/tmp","permission_mode":"bypassPermissions"}});
+    s.write_all(format!("{line}\n").as_bytes()).unwrap();
+    s.flush().unwrap();
+    s
+}
+
+fn hook_output(s: &std::os::unix::net::UnixStream) -> Value {
+    let line = read_hook_reply(s, 10).expect("the hook was answered");
+    let v: Value = serde_json::from_str(&line).unwrap();
+    v["output"]["hookSpecificOutput"].clone()
+}
+
+fn launch_settings(e: &Env, id: &str) -> String {
+    let file = e
+        ._data
+        .path()
+        .join("bridge.sock.d")
+        .join(format!("{id}.json"));
+    std::fs::read_to_string(file).unwrap()
+}
+
+#[test]
+fn the_send_gate_is_registered_only_with_the_labs_flag_on() {
+    let e = env("printf '> \\r\\n'\nsleep 60");
+    let off = dm_in(&e);
+    assert!(
+        !launch_settings(&e, &off).contains("--gate"),
+        "off by default"
+    );
+    e.m.prefs_set(&json!({"messaging": {"gate": true}}))
+        .unwrap();
+    let on = dm_in(&e);
+    let s: Value = serde_json::from_str(&launch_settings(&e, &on)).unwrap();
+    let pre = s["hooks"]["PreToolUse"].as_array().unwrap();
+    assert_eq!(pre.len(), 2);
+    let m = pre[1]["matcher"].as_str().unwrap();
+    assert!(
+        m.starts_with("^(?:") && m.contains("slack_send_message"),
+        "{m}"
+    );
+    assert!(pre[1]["hooks"][0]["command"]
+        .as_str()
+        .unwrap()
+        .ends_with("--gate"));
+    e.m.shutdown();
+}
+
+/// The mode picker's `--permission-mode` never drops the gate: every mode it can set
+/// launches with the `--gate` PreToolUse hook (S4: the hook's deny holds in each mode).
+#[test]
+fn the_send_gate_is_registered_in_every_permission_mode() {
+    let e = env("printf '> \\r\\n'\nsleep 60");
+    e.m.prefs_set(&json!({"messaging": {"gate": true}}))
+        .unwrap();
+    for mode in patchroom_prefs::PERMISSION_MODES {
+        let id =
+            e.m.create(&CreateRequest {
+                cwd: e.home.to_string_lossy().into_owned(),
+                permission_mode: Some(mode.into()),
+                ..CreateRequest::default()
+            })
+            .unwrap();
+        let s: Value = serde_json::from_str(&launch_settings(&e, &id)).unwrap();
+        let pre = s["hooks"]["PreToolUse"].as_array().unwrap();
+        assert!(
+            pre.iter().any(|h| h["hooks"][0]["command"]
+                .as_str()
+                .is_some_and(|c| c.ends_with("--gate"))),
+            "{mode}: no gate hook"
+        );
+    }
+    e.m.shutdown();
+}
+
+#[test]
+fn a_gated_send_shows_a_card_and_edit_or_deny_answer_the_hook() {
+    let e = env("printf '> \\r\\n'\nsleep 60");
+    let id = dm_in(&e);
+    let sock = e._data.path().join("bridge.sock");
+
+    // Edit: the new text goes back as updatedInput, the rest of the input unchanged.
+    let hook = open_gated_send(
+        &sock,
+        &id,
+        json!({"channel_id":"C42","text":"Ship it","thread_ts":"17.1"}),
+    );
+    let p = e.sink.wait_for("prompt:pending", 0, 10);
+    assert_eq!(p["kind"], "send");
+    assert_eq!(p["toolUseId"], "toolu_gate1");
+    assert_eq!(p["send"]["action"], "reply");
+    assert_eq!(p["send"]["destination"]["provider"], "slack");
+    assert_eq!(p["send"]["destination"]["channel"], "C42");
+    assert_eq!(p["send"]["thread"], "17.1");
+    assert_eq!(p["send"]["text"], "Ship it");
+    assert_eq!(p["send"]["session"]["id"], id.as_str());
+    assert_eq!(p["send"]["dontAsk"], false);
+    assert!(p["send"].get("auto").is_none());
+    wait_until("needs-you on a held send", 5, || e.info(&id).needs_you);
+    let pid = p["promptId"].as_str().unwrap().to_owned();
+    // Allow, Always and the terminal hand-off are not answers to a send.
+    for a in [
+        PromptAnswer::Allow,
+        PromptAnswer::AllowAlways,
+        PromptAnswer::Terminal,
+    ] {
+        assert!(e.m.prompt_answer(&id, &pid, a).is_err());
+    }
+    e.m.prompt_answer(
+        &id,
+        &pid,
+        PromptAnswer::Send {
+            text: Some("Ship it on Friday".into()),
+        },
+    )
+    .unwrap();
+    let out = hook_output(&hook);
+    assert_eq!(out["permissionDecision"], "allow");
+    assert_eq!(
+        out["updatedInput"],
+        json!({"channel_id":"C42","text":"Ship it on Friday","thread_ts":"17.1"})
+    );
+    e.sink.wait_for("prompt:resolved", 0, 10);
+
+    // Deny with a reason: Claude reads it.
+    let hook = open_gated_send(&sock, &id, json!({"channel_id":"C42","text":"again"}));
+    let p = e.sink.wait_for("prompt:pending", 1, 10);
+    let pid = p["promptId"].as_str().unwrap().to_owned();
+    e.m.prompt_answer(
+        &id,
+        &pid,
+        PromptAnswer::Deny {
+            message: Some("wrong channel".into()),
+        },
+    )
+    .unwrap();
+    let out = hook_output(&hook);
+    assert_eq!(out["permissionDecision"], "deny");
+    assert!(out["permissionDecisionReason"]
+        .as_str()
+        .unwrap()
+        .contains("wrong channel"));
+
+    // Send as written: allow with no updatedInput.
+    let hook = open_gated_send(&sock, &id, json!({"channel_id":"C42","text":"as is"}));
+    let p = e.sink.wait_for("prompt:pending", 2, 10);
+    let pid = p["promptId"].as_str().unwrap().to_owned();
+    e.m.prompt_answer(&id, &pid, PromptAnswer::Send { text: None })
+        .unwrap();
+    let out = hook_output(&hook);
+    assert_eq!(out["permissionDecision"], "allow");
+    assert!(out.get("updatedInput").is_none());
+    e.m.shutdown();
+}
+
+#[test]
+fn switching_to_the_terminal_keeps_a_send_and_an_interrupt_denies_it() {
+    let e = env("printf '> \\r\\n'\nsleep 60");
+    let id = dm_in(&e);
+    let sock = e._data.path().join("bridge.sock");
+    let hook = open_gated_send(&sock, &id, json!({"channel_id":"C42","text":"held"}));
+    e.sink.wait_for("prompt:pending", 0, 10);
+    // The terminal has no dialog for a send: the card stays.
+    e.m.set_view(&id, true).unwrap();
+    assert!(
+        read_hook_reply(&hook, 1).is_none(),
+        "a view switch must not release a send"
+    );
+    // Esc (the Stop button) interrupts: the send is denied.
+    e.m.write(&id, b"\x1b".to_vec()).unwrap();
+    let out = hook_output(&hook);
+    assert_eq!(out["permissionDecision"], "deny");
+    e.m.shutdown();
+}
+
+#[test]
+fn an_allowlist_rule_approves_at_once_and_leaves_a_sent_record() {
+    let e = env("printf '> \\r\\n'\nsleep 60");
+    let id = dm_in(&e);
+    let sock = e._data.path().join("bridge.sock");
+    e.m.prefs_set(&json!({"messaging": {"gate": true, "allow": [{
+        "scope": "session", "target": id, "label": "proj",
+        "destination": {"provider": "slack", "channel": "#bots"}}],
+        "dontAsk": [{"provider": "slack", "channel": "C9"}]}}))
+        .unwrap();
+    let hook = open_gated_send(
+        &sock,
+        &id,
+        json!({"channel_id":"bots","text":"build green"}),
+    );
+    let out = hook_output(&hook);
+    assert_eq!(out["permissionDecision"], "allow");
+    let p = e.sink.wait_for("prompt:pending", 0, 10);
+    assert_eq!(p["send"]["auto"]["scope"], "session");
+    assert_eq!(e.sink.wait_for("prompt:resolved", 0, 10)["by"], "chat");
+
+    // Another channel still asks; a don't-ask destination is flagged for the card.
+    let hook = open_gated_send(&sock, &id, json!({"channel_id":"C9","text":"hi"}));
+    let p = e.sink.wait_for("prompt:pending", 1, 10);
+    assert!(p["send"].get("auto").is_none());
+    assert_eq!(p["send"]["dontAsk"], true);
+    assert!(
+        read_hook_reply(&hook, 1).is_none(),
+        "no rule: it waits for the card"
+    );
     e.m.shutdown();
 }

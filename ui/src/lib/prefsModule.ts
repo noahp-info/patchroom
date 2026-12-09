@@ -37,7 +37,8 @@ export type PrefsTabId =
   | 'accounts'
   | 'models'
   | 'permissions'
-  | 'updates';
+  | 'updates'
+  | 'labs';
 
 /** What `<PrefsPane>` takes from the workspace. */
 export interface PrefsPaneProps {
@@ -76,6 +77,7 @@ interface PrefsApi {
   dictationLocales: Ipc['dictationLocales'];
   dictationOpenSettings: Ipc['dictationOpenSettings'];
   linkOpenExternal: Ipc['linkOpenExternal'];
+  messagingDetect: Ipc['messagingDetect'];
 }
 
 interface PrefsExports {
@@ -147,6 +149,7 @@ export function installPrefsApi(ipc: Ipc): void {
     dictationLocales: () => ipc.dictationLocales(),
     dictationOpenSettings: (pane) => ipc.dictationOpenSettings(pane),
     linkOpenExternal: (url) => ipc.linkOpenExternal(url),
+    messagingDetect: () => ipc.messagingDetect(),
   });
 }
 

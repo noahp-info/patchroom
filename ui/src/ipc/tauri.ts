@@ -267,6 +267,7 @@ export function createTauriIpc(): Ipc {
     prefsGet: () => invoke<Prefs>('prefs_get', {}),
     prefsSet: (patch) => invoke<Prefs>('prefs_set', { patch }),
     soundHooksDetect: () => invoke('sound_hooks_detect', {}),
+    messagingDetect: () => invoke('messaging_detect', {}),
     notifyTest: () => invoke('notify_test', {}),
     soundPacks: () => invoke('sound_packs', {}),
     soundFile: (packId, event) => invoke('sound_file', { packId, event }),

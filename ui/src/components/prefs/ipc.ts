@@ -1,5 +1,6 @@
 import type { DictationPrefs, SettingsPane } from '../../lib/dictation.ts';
-import type { DictationLocales } from '../../ipc/types.ts';
+import type { DictationLocales, MessagingPrefs, MessagingScan } from '../../ipc/types.ts';
+import { MOCK_SEND_DEFAULTS } from '../../ipc/sendDefaults.ts';
 import { DEFAULT_BASE, getBase } from '../../theme/bases.ts';
 import type {
   EmojiFlavor,
@@ -168,6 +169,8 @@ export interface Prefs {
   dictation?: DictationPrefs;
   /** The History panel's grouping. */
   history?: { groupBy: HistoryGroup };
+  /** Settings > Labs > Agent send gate. Absent: off. */
+  messaging?: MessagingPrefs;
   /** The permission mode new sessions start in (Settings > Permissions). */
   permissionModes?: PermissionModePrefs;
 }
@@ -221,6 +224,7 @@ export const DEFAULT_PREFS: Prefs = {
   artifacts: { autoPin: true },
   hints: { seen: [] },
   termPalettes: [],
+  messaging: { gate: false, extraTools: [], offDefaults: [], allow: [], dontAsk: [] },
 };
 
 /** A stored gain, clamped to 0 to 1.5. Anything that is not a finite number is dropped. */
@@ -387,6 +391,8 @@ export interface PrefsApi {
   dictationOpenSettings?(pane: SettingsPane): Promise<void>;
   /** Open an http(s) link in the default browser. Absent: the link is not opened. */
   linkOpenExternal?(url: string): Promise<void>;
+  /** Slack and Discord MCP servers in the files Claude Code reads, read only. Absent: none. */
+  messagingDetect?(): Promise<MessagingScan>;
 }
 
 /** Real backend: command names and payloads from the P3 build bar. */
@@ -403,6 +409,10 @@ export function createTauriPrefsApi(): PrefsApi {
     async soundHooksDetect() {
       const { invoke } = await import('@tauri-apps/api/core');
       return invoke<HookDetect[]>('sound_hooks_detect');
+    },
+    async messagingDetect() {
+      const { invoke } = await import('@tauri-apps/api/core');
+      return invoke<MessagingScan>('messaging_detect');
     },
     async notifyTest() {
       const { invoke } = await import('@tauri-apps/api/core');
@@ -498,6 +508,8 @@ export interface MockPrefsOptions {
   storageKey?: string;
   /** What `theme_import_detect` lists. Default: an iTerm2, Ghostty and Terminal fixture. */
   importSources?: ImportSource[];
+  /** What `messaging_detect` returns. Default: no servers. */
+  messaging?: MessagingScan;
 }
 
 /** In-memory backend for the browser and Playwright. Records `notify_test` calls. */
@@ -543,6 +555,10 @@ export function createMockPrefsApi(opts: MockPrefsOptions = {}): PrefsApi & {
       return Promise.resolve(prefs);
     },
     soundHooksDetect: () => Promise.resolve(opts.detected ?? []),
+    messagingDetect: () =>
+      Promise.resolve(
+        structuredClone(opts.messaging ?? { servers: [], defaults: MOCK_SEND_DEFAULTS }),
+      ),
     themeImportDetect: () =>
       Promise.resolve(structuredClone(opts.importSources ?? MOCK_IMPORT_SOURCES)),
     themeImportFile: () => Promise.resolve(structuredClone(MOCK_IMPORT_FILE)),

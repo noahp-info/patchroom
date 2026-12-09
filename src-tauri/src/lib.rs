@@ -24,7 +24,7 @@
 //! Commands: `section_rename`, `section_delete`, `section_reorder`, `session_reorder`,
 //! `session_set_flags`, `draft_get`, `draft_set`, `mark_add`, `mark_remove`, `mark_list`,
 //! `search`, `search_reindex`, `chat_locate`, `activity_list`, `prefs_get`, `prefs_set`,
-//! `sound_hooks_detect`, `notify_test`, plus `session_focus {id?}` (the DM on screen, so it does
+//! `sound_hooks_detect`, `messaging_detect`, `notify_test`, plus `session_focus {id?}` (the DM on screen, so it does
 //! not notify). Events: `notify:fire`, `notify:open {id}` (a native notification was clicked),
 //! `prefs:changed`, `activity:changed`, and `session:title` for OSC 0/2. Prefs live in the
 //! `setting` table; the search index is `search.db` and the notification decision log is
@@ -325,6 +325,7 @@ macro_rules! app_handler {
             commands::prefs_get,
             commands::prefs_set,
             commands::sound_hooks_detect,
+            commands::messaging_detect,
             commands::notify_test,
             commands::session_focus,
             commands::section_create_from_folder,
@@ -437,6 +438,7 @@ macro_rules! app_handler {
             commands::prefs_get,
             commands::prefs_set,
             commands::sound_hooks_detect,
+            commands::messaging_detect,
             commands::notify_test,
             commands::session_focus,
             commands::section_create_from_folder,

@@ -137,6 +137,13 @@ Decided by Noah, 2026-10-29 (D4): on-device Apple Speech. Speech never leaves th
 - **Dogfood:** themes, sound packs, importers, artifact viewers and non-Claude adapters ship as first-party plugins.
 - **Build-your-own:** "Create plugin" opens a DM with a scaffold; hot reload; publish to a marketplace repo.
 
+### 3.10 Agent send gate (Labs, off by default)
+- **What:** with Settings > Labs > "Ask before agents send to Slack or Discord" on, every send tool of a Slack or Discord MCP server waits for a card in chat. Read tools run as before.
+- **How:** a second PreToolUse hook (`patchroom-hook --gate`) matches the gated tools. Patchroom answers allow (optionally with edited text via `updatedInput`) or deny with a reason. It never answers `ask`, so the gate holds in every permission mode, including bypassPermissions and auto (checked live, Claude Code 2.1.340).
+- **Card:** To, Workspace or Server, Thread, When, From, the rendered message and attachments. Actions: Send then a confirm, Edit, Deny with a reason. "Don't ask next time" skips the confirm for one destination, never the click.
+- **Allowlist:** empty by default. A rule names a session or folder and one destination; a match sends without a card and leaves a sent record in chat.
+- **Detection:** read-only scan of the files Claude Code reads for Slack and Discord servers and plugins. Patchroom never edits them.
+
 ## 4. Security posture (kept deliberately small)
 
 - Patchroom runs CLIs as the user, exactly as a terminal does. It grants nothing the terminal doesn't.
@@ -145,6 +152,7 @@ Decided by Noah, 2026-10-29 (D4): on-device Apple Speech. Speech never leaves th
 - Never stores secrets in its database, logs or exports. Credential state is the claude.ai webview cookie store, scoped to the app, plus task-connector tokens, which live only in the macOS Keychain.
 - Plugins: sandboxed webviews, capability manifest, no native code.
 - Bridge timeouts fail open to the CLI's own TUI (the CLI decides, as it would without Patchroom).
+- **Exception (R4): the agent send gate fails closed.** A gated Slack or Discord send (3.10) is denied when the bridge is down, hung or gone, or when no decision arrives. It never times out to allow. Every other hook still fails open.
 
 ## 5. Data model (sketch)
 

@@ -24,6 +24,11 @@
 //!   `updatedInput`. When the TUI just took the call over from a `PreToolUse` hold (chat
 //!   plan answer, hand-off to the terminal, interrupt), the hook returns at once instead.
 //!
+//! * `PreToolUse` for a send-type tool (Slack, Discord), registered by the send gate with
+//!   `--gate`: held like a question for an approval card. Unlike every other hold it fails
+//!   closed: anything but an approval (no chat client, interrupt, shutdown, the hook going
+//!   away) returns a deny with a reason, and the hook itself denies when the bridge is gone.
+//!
 //! Per prompt, the first answer wins ([`events::Resolution`]). Every other path fails
 //! open: no decision means the CLI's own TUI decides.
 //!
@@ -54,12 +59,13 @@ mod server;
 pub use agents::{AgentEntry, AgentsSource, CommandAgentsSource};
 pub use events::{
     BridgeEvent, HookRecord, NeedsKind, OpenUrlRecord, PermissionPrompt, PlanPrompt, PromptId,
-    PromptResolved, Question, QuestionOption, QuestionPrompt, Resolution, SessionRef, Status,
-    StatusEvent, StatusSource, StatuslineRecord,
+    PromptResolved, Question, QuestionOption, QuestionPrompt, Resolution, SendPrompt, SessionRef,
+    Status, StatusEvent, StatusSource, StatuslineRecord,
 };
 pub use hookinfo::HookInfo;
+pub use server::send_deny_output;
 pub use server::{
     AnswerError, Bridge, BridgeConfig, BridgeError, PendingKind, PendingPrompt, PermissionAnswer,
-    QuestionAnswers, Reconciler, ASK_HOLD,
+    QuestionAnswers, Reconciler, SendAnswer, ASK_HOLD,
 };
 pub use settings::{HookSettings, StatuslineWrap};
