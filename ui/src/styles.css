@@ -4253,3 +4253,7 @@ body.dragging .sbe__grip {
   accent-color: var(--accent);
   flex: none;
 }
+/* The reason field keeps the group gap from its buttons. */
+.chat .send-deny {
+  column-gap: var(--group-gap);
+}

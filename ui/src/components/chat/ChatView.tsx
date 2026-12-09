@@ -380,10 +380,20 @@ export function ChatView({
   }, [store]);
   useEffect(() => () => window.clearTimeout(pauseTimer.current), []);
   // The first send card ever: say where to make sends skip the card (Settings > Labs).
+  // Another hint may hold the one slot: try again when it frees. Subscribed to the app store
+  // only while a send card waits, so the log's scroll path stays off it.
   const sendCard = snap.prompts.some((p) => p.kind === 'send' && !p.resolved);
+  const hintSub = useCallback(
+    (fn: () => void) => (sendCard ? store.subscribe(fn) : () => undefined),
+    [store, sendCard],
+  );
+  const hintFree = useSyncExternalStore(
+    hintSub,
+    () => sendCard && store.getSnapshot().hint === null,
+  );
   useEffect(() => {
-    if (visible && sendCard) store.showHint('messaging.gate');
-  }, [store, visible, sendCard]);
+    if (visible && sendCard && hintFree) store.showHint('messaging.gate');
+  }, [store, visible, sendCard, hintFree]);
   // The model chip's one-time hints: a newer model in the bundle, or a label for a new model.
   const chipModel = snap.statusline?.chips.modelId;
   useEffect(() => {

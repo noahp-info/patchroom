@@ -133,6 +133,7 @@ function Tools({
   put(p: Partial<MessagingPrefs>): void;
 }) {
   const [draft, setDraft] = useState('');
+  const [open, setOpen] = useState(false);
   const fid = useId();
   const add = () => {
     const p = draft.trim();
@@ -149,28 +150,31 @@ function Tools({
         Read tools, such as search and read channel, always run. {kept} of {defaults.length} known
         send tools are gated.
       </p>
-      <details className="lab-details">
+      <details className="lab-details" onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary>Known send tools</summary>
-        <ul className="lab-list lab-list--tight">
-          {defaults.map((d) => (
-            <li key={d}>
-              <label className="chk">
-                <input
-                  type="checkbox"
-                  checked={!cur.offDefaults.includes(d)}
-                  onChange={(e) =>
-                    put({
-                      offDefaults: e.target.checked
-                        ? cur.offDefaults.filter((x) => x !== d)
-                        : [...cur.offDefaults, d],
-                    })
-                  }
-                />
-                <code>{d}</code>
-              </label>
-            </li>
-          ))}
-        </ul>
+        {/* Rendered only while open: closed content keeps layout boxes the QA checks would see. */}
+        {open && (
+          <ul className="lab-list lab-list--tight">
+            {defaults.map((d) => (
+              <li key={d}>
+                <label className="chk">
+                  <input
+                    type="checkbox"
+                    checked={!cur.offDefaults.includes(d)}
+                    onChange={(e) =>
+                      put({
+                        offDefaults: e.target.checked
+                          ? cur.offDefaults.filter((x) => x !== d)
+                          : [...cur.offDefaults, d],
+                      })
+                    }
+                  />
+                  <code>{d}</code>
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
       </details>
       {cur.extraTools.length > 0 && (
         <ul className="lab-list" data-testid="labs-extra">
