@@ -36,6 +36,7 @@ export type PrefsTabId =
   | 'history'
   | 'accounts'
   | 'models'
+  | 'permissions'
   | 'updates'
   | 'labs';
 

@@ -66,6 +66,11 @@ export interface ComposerProps {
   /** Enter was pressed while `blocked`. */
   onBlocked?(): void;
   onStop(): void;
+  /**
+   * Shift+Tab in the box: cycle Claude's permission mode, as in the terminal. Absent (an ended
+   * or mirrored session, a terminal dialog up): Shift+Tab moves focus back as usual.
+   */
+  onCycleMode?(): void;
   /** Save a pasted image; its absolute path lands in the draft. */
   onPasteImage(file: Blob): Promise<void> | void;
   /** Start screenshot-to-steer (Cmd+Shift+2). */
@@ -94,6 +99,7 @@ export function Composer({
   onOpenTerminal,
   onBlocked,
   onStop,
+  onCycleMode,
   onPasteImage,
   onShot,
   onRevealLink,
@@ -351,6 +357,19 @@ export function Composer({
       e.preventDefault();
       send();
     } else if (
+      e.key === 'Tab' &&
+      e.shiftKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      onCycleMode &&
+      !keysTaken(e)
+    ) {
+      // As in Claude Code's prompt: Shift+Tab cycles the permission mode. Tab still moves
+      // focus on, and Shift+Tab anywhere outside the box still moves it back.
+      e.preventDefault();
+      onCycleMode();
+    } else if (
       e.key === 'Escape' &&
       cycle.current &&
       cycle.current.shown === text &&
@@ -483,6 +502,7 @@ export function Composer({
             value={text}
             disabled={off}
             aria-label={`Message ${name}`}
+            aria-keyshortcuts={onCycleMode ? 'Shift+Tab' : undefined}
             aria-placeholder={placeholder}
             data-testid="composer-input"
             spellCheck

@@ -403,6 +403,8 @@ pub struct Prefs {
     pub history: HistoryPrefs,
     /// Settings > Labs > Agent send gate (messaging M1). Off by default.
     pub messaging: crate::messaging::Messaging,
+    /// The permission mode new sessions start in, with folder and section overrides.
+    pub permission_modes: crate::modes::PermissionModes,
 }
 
 /// How the History panel groups sessions. Its search filters within the same grouping.
@@ -541,6 +543,7 @@ impl Default for Prefs {
             dictation: crate::dictation::DictationPrefs::default(),
             history: HistoryPrefs::default(),
             messaging: crate::messaging::Messaging::default(),
+            permission_modes: crate::modes::PermissionModes::default(),
         }
     }
 }
@@ -770,6 +773,7 @@ impl Prefs {
         self.fonts.validate()?;
         self.dictation.validate()?;
         self.messaging.validate()?;
+        self.permission_modes.validate()?;
         if self.status_bar.labels.len() > 32 || self.status_bar.labels.values().any(|l| !l.valid())
         {
             return Err(PrefsError("bad status bar label".into()));
@@ -1285,5 +1289,28 @@ mod tests {
         let p = Prefs::from_stored(&raw);
         assert_eq!(p.fonts.code.family.as_deref(), Some("SF Mono"));
         assert!(!p.term_per_dm.contains_key("*"));
+    }
+
+    #[test]
+    fn permission_modes_patch_and_validate() {
+        let p = Prefs::default();
+        assert_eq!(
+            serde_json::to_value(&p).unwrap()["permissionModes"],
+            json!({"perFolder": {}, "perSection": {}})
+        );
+        let p = p
+            .patched(&json!({"permissionModes": {"default": "plan",
+                "perFolder": {"/Users/alex/site": "acceptEdits"},
+                "perSection": {"s1": "bypassPermissions"}}}))
+            .unwrap();
+        assert_eq!(p.permission_modes.default.as_deref(), Some("plan"));
+        assert_eq!(p.permission_modes.per_section["s1"], "bypassPermissions");
+        assert_eq!(Prefs::from_stored(&serde_json::to_string(&p).unwrap()), p);
+        for bad in [
+            json!({"permissionModes": {"default": "--dangerously-skip-permissions"}}),
+            json!({"permissionModes": {"perFolder": {"/x": "yolo"}}}),
+        ] {
+            assert!(Prefs::default().patched(&bad).is_err(), "{bad}");
+        }
     }
 }

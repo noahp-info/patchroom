@@ -244,6 +244,15 @@ fn start(extra: &[&str]) -> Live {
 }
 
 fn start_with(extra: &[&str], statusline_bin: PathBuf) -> Live {
+    start_full(extra, statusline_bin, None)
+}
+
+/// Start a haiku DM with a starting permission mode (`session_create`'s `permissionMode`).
+fn start_in_mode(extra: &[&str], mode: &str) -> Live {
+    start_full(extra, staged("patchroom-statusline"), Some(mode))
+}
+
+fn start_full(extra: &[&str], statusline_bin: PathBuf, mode: Option<&str>) -> Live {
     let data = tempfile::Builder::new()
         .prefix("prl")
         .tempdir_in("/tmp")
@@ -267,6 +276,7 @@ fn start_with(extra: &[&str], statusline_bin: PathBuf) -> Live {
             cwd: cwd_real.to_string_lossy().into_owned(),
             args: Some(args),
             name: Some("live".into()),
+            permission_mode: mode.map(str::to_owned),
             ..CreateRequest::default()
         })
         .unwrap();
@@ -1195,4 +1205,49 @@ fn a_prompt_cancelled_with_esc_before_any_reply_is_marked_cancelled() {
                 .is_some_and(|t| t.contains("one sentence"))
     });
     assert!(second.get("cancelled").is_none(), "{second}");
+}
+
+/// The mode chip of the newest `statusline:update` after `from` whose mode differs from `not`.
+fn wait_mode(l: &Live, from: usize, not: Option<&str>) -> (usize, String) {
+    let (i, _, mode) = l.sink.wait(
+        from,
+        Duration::from_secs(15),
+        "a mode change",
+        |e| match e {
+            UiEvent::Statusline { chips, .. } => chips["mode"]
+                .as_str()
+                .filter(|m| Some(*m) != not)
+                .map(str::to_owned),
+            _ => None,
+        },
+    );
+    (i, mode)
+}
+
+#[test]
+#[ignore = "needs the claude CLI and a login"]
+fn permission_mode_starts_from_the_flag_and_cycles_in_order() {
+    let l = start_in_mode(BASE, "plan");
+    l.ready();
+    let row = l.m.list().unwrap().into_iter().next().unwrap();
+    assert_eq!(row.launch_mode.as_deref(), Some("plan"));
+    assert!(!row.bypass_allowed);
+    // The footer names the starting mode; the chip reports it.
+    let (mut at, mut mode) = wait_mode(&l, 0, None);
+    if mode != "plan" {
+        // An early statusLine render may carry no footer read yet.
+        (at, mode) = wait_mode(&l, at, Some(mode.as_str()));
+    }
+    assert_eq!(mode, "plan", "{}", l.sink.screen_text());
+    // Shift+Tab, one key at a time, each confirmed before the next.
+    let mut seen = vec![mode.clone()];
+    for _ in 0..4 {
+        l.m.cycle_mode(&l.id).unwrap();
+        let prev = seen.last().cloned();
+        let (i, m) = wait_mode(&l, at, prev.as_deref());
+        at = i;
+        seen.push(m);
+    }
+    println!("mode cycle: {seen:?}");
+    assert_eq!(seen, ["plan", "auto", "default", "acceptEdits", "plan"]);
 }

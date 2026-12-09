@@ -7,6 +7,7 @@ import { HistorySection } from './HistorySection.tsx';
 import { AccountsSection } from './AccountsSection.tsx';
 import { LinksSection } from './LinksSection.tsx';
 import { ModelsSection } from './ModelsSection.tsx';
+import { PermissionsSection } from './PermissionsSection.tsx';
 import { UpdatesSection } from './UpdatesSection.tsx';
 import { LabsSection } from './LabsSection.tsx';
 import { NotificationsSection } from './NotificationsSection.tsx';
@@ -292,6 +293,7 @@ export function PrefsPane({
             {tab === 'dictation' && <DictationSection />}
             {tab === 'history' && <HistorySection />}
             {tab === 'models' && <ModelsSection dms={dms} sections={sections} />}
+            {tab === 'permissions' && <PermissionsSection sections={sections} />}
             {tab === 'updates' && <UpdatesSection />}
             {tab === 'labs' && <LabsSection dms={dms} />}
             {tab === 'accounts' && <AccountsSection />}

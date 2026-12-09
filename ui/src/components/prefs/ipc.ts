@@ -7,6 +7,7 @@ import type {
   HistoryGroup,
   ModelCatalog,
   ModelPrefs,
+  PermissionModePrefs,
   ModuleLabel,
   UpdateInfo,
   UpdatePrefs,
@@ -170,6 +171,8 @@ export interface Prefs {
   history?: { groupBy: HistoryGroup };
   /** Settings > Labs > Agent send gate. Absent: off. */
   messaging?: MessagingPrefs;
+  /** The permission mode new sessions start in (Settings > Permissions). */
+  permissionModes?: PermissionModePrefs;
 }
 
 export type LinkTarget = 'patchroom' | 'browser';

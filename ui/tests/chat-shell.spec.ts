@@ -469,7 +469,8 @@ test.describe('status strip', () => {
     );
     await expect(line).toHaveText('plain');
     await expect(strip.locator('[data-chip="model"]')).toHaveText('\u2601\uFE0F Haiku');
-    await expect(strip.locator('[data-chip="mode"]')).toHaveCount(0);
+    // The mode chip always shows: "default" when Claude reports no mode.
+    await expect(strip.locator('[data-chip="mode"]')).toHaveText('default');
   });
 
   test('multi-line statusLine output keeps its lines and padding', async ({ page }) => {
@@ -495,12 +496,12 @@ test.describe('status strip', () => {
     await expect(page.getByTestId('status-strip').locator('[data-chip="model"]')).toBeVisible();
   });
 
-  test('clicking the mode chip cycles the mode', async ({ page }) => {
+  test('clicking the mode chip opens the mode picker, not a blind cycle', async ({ page }) => {
     const id = await openChat(page, []);
     await page.evaluate((sid) => window.__PR_MOCK__!.setStatusline(sid, '', { mode: 'plan' }), id);
     await page.locator('[data-chip="mode"]').click();
-    await page.locator('[data-chip="mode"]').click();
-    expect(await page.evaluate(() => window.__PR_MOCK__!.modeCycles)).toEqual([id, id]);
+    await expect(page.getByRole('dialog', { name: 'Permission mode' })).toBeVisible();
+    expect(await page.evaluate(() => window.__PR_MOCK__!.modeCycles)).toEqual([]);
   });
 });
 

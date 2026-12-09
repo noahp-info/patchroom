@@ -52,29 +52,51 @@ export function Floating({
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const w = el.offsetWidth;
-    const h = el.scrollHeight + 2;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    // Never over the window's title bar: that is chrome, and its drag region.
-    const tb = document.querySelector('[data-testid="topbar"]')?.getBoundingClientRect();
-    const minTop = Math.max(8, (tb?.bottom ?? 0) + 4);
-    let left = isRect(anchor) ? anchor.left : anchor.x;
-    let top = isRect(anchor) ? anchor.bottom + 4 : anchor.y;
-    let maxHeight: number | undefined;
-    if (isRect(anchor) && top + h > vh - 8) {
-      const below = vh - 8 - (anchor.bottom + 4);
-      const above = anchor.top - 4 - minTop;
-      if (h <= above) top = anchor.top - h - 4;
-      else if (above > below) {
-        // Too tall for either side: take the roomier one and scroll inside.
-        top = minTop;
-        maxHeight = above;
-      } else maxHeight = below;
-    }
-    if (left + w > vw - 8) left = vw - w - 8;
-    if (maxHeight === undefined && top + h > vh - 8) top = vh - h - 8;
-    setPos({ left: Math.max(8, left), top: Math.max(minTop, top), maxHeight });
+    let capped = false;
+    const place = () => {
+      const w = el.offsetWidth;
+      const h = el.scrollHeight + 2;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      // Never over the window's title bar: that is chrome, and its drag region.
+      const tb = document.querySelector('[data-testid="topbar"]')?.getBoundingClientRect();
+      const minTop = Math.max(8, (tb?.bottom ?? 0) + 4);
+      let left = isRect(anchor) ? anchor.left : anchor.x;
+      let top = isRect(anchor) ? anchor.bottom + 4 : anchor.y;
+      let maxHeight: number | undefined;
+      if (isRect(anchor) && top + h > vh - 8) {
+        const below = vh - 8 - (anchor.bottom + 4);
+        const above = anchor.top - 4 - minTop;
+        if (h <= above) top = anchor.top - h - 4;
+        else if (above > below) {
+          // Too tall for either side: take the roomier one and scroll inside.
+          top = minTop;
+          maxHeight = above;
+        } else maxHeight = below;
+      }
+      if (left + w > vw - 8) left = vw - w - 8;
+      if (maxHeight === undefined && top + h > vh - 8) top = vh - h - 8;
+      const next = { left: Math.max(8, left), top: Math.max(minTop, top), maxHeight };
+      capped = maxHeight !== undefined;
+      setPos((p) =>
+        p && p.left === next.left && p.top === next.top && p.maxHeight === next.maxHeight
+          ? p
+          : next,
+      );
+    };
+    place();
+    // Content can grow after it opens (a picker's error line): place it again so it stays on screen.
+    // Only a real change in content height places it again, so placement never feeds itself.
+    // A capped list scrolls inside and stays put.
+    if (typeof ResizeObserver === 'undefined') return;
+    let lastH = el.scrollHeight;
+    const ro = new ResizeObserver(() => {
+      if (capped || el.scrollHeight === lastH) return;
+      lastH = el.scrollHeight;
+      place();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [anchor]);
 
   useEffect(() => {

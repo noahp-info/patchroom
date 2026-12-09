@@ -17,6 +17,7 @@ export const SECTIONS = [
   { id: 'dictation', label: 'Dictation' },
   { id: 'history', label: 'History' },
   { id: 'models', label: 'Models' },
+  { id: 'permissions', label: 'Permissions' },
   { id: 'updates', label: 'Updates' },
   { id: 'labs', label: 'Labs' },
   { id: 'accounts', label: 'Accounts' },
@@ -351,6 +352,34 @@ export const SETTINGS: readonly SettingEntry[] = [
     label: 'Group History by',
     description: 'Folder, date, model or branch. The History header changes it too.',
     keywords: ['history', 'sessions', 'group', 'folder', 'date', 'model', 'branch', 'resume'],
+  },
+
+  // Permissions
+  {
+    id: 'permissions.default',
+    section: 'permissions',
+    label: 'Starting permission mode',
+    description: 'The mode new sessions start in: default, accept edits, plan, auto or bypass.',
+    keywords: [
+      'permission mode',
+      'mode',
+      'auto',
+      'plan',
+      'accept edits',
+      'bypass',
+      'dangerously',
+      'shift+tab',
+      'start',
+      'new session',
+    ],
+  },
+  {
+    id: 'permissions.scope',
+    section: 'permissions',
+    label: 'Starting mode per folder and section',
+    description: 'Override the starting mode for one folder or sidebar section.',
+    keywords: ['per folder', 'per section', 'permission mode', 'override'],
+    conditional: true,
   },
 
   // Models

@@ -219,6 +219,9 @@ pub struct CreateRequest {
     pub cols: Option<u16>,
     /// Initial rows.
     pub rows: Option<u16>,
+    /// Claude Code permission mode to start in (`--permission-mode`). Only the names in
+    /// `patchroom_prefs::PERMISSION_MODES` pass; claude DMs only.
+    pub permission_mode: Option<String>,
 }
 
 /// One row of `session_list`.
@@ -269,6 +272,12 @@ pub struct SessionInfo {
     /// The `--model` this DM launches (and resumes) with, when it has one.
     #[serde(rename = "launchModel")]
     pub launch_model: Option<String>,
+    /// The `--permission-mode` this DM launches (and resumes) with, when it has one.
+    #[serde(rename = "launchMode")]
+    pub launch_mode: Option<String>,
+    /// The DM was launched with a bypass flag, so bypass is in its Shift+Tab cycle.
+    #[serde(rename = "bypassAllowed")]
+    pub bypass_allowed: bool,
 }
 
 /// One section of the sidebar.
@@ -314,6 +323,19 @@ struct AdapterState {
     args: Vec<String>,
     #[serde(default)]
     title: String,
+}
+
+/// `spec`'s arguments with `--permission-mode <mode>`: claude DMs and known modes only.
+fn launch_args_with_mode(spec: &AdapterState, mode: &str) -> Result<Vec<String>> {
+    if !patchroom_prefs::valid_permission_mode(mode) {
+        return Err(Error::Invalid(format!("not a permission mode: {mode:?}")));
+    }
+    if !spec.is_claude() {
+        return Err(Error::Invalid(
+            "only Claude Code sessions take a permission mode".into(),
+        ));
+    }
+    Ok(patchroom_prefs::with_permission_mode(&spec.args, mode))
 }
 
 impl AdapterState {
@@ -716,13 +738,10 @@ impl Manager {
             .filter(|c| c.kind == ConversationKind::Dm)
             .map(|c| {
                 let id = c.id.to_string();
+                let spec = AdapterState::parse(&c.adapter_state);
                 let (title, status, needs) = match presence.get(&id) {
                     Some(p) => (p.title.clone(), p.status, p.needs),
-                    None => (
-                        AdapterState::parse(&c.adapter_state).title,
-                        PresenceStatus::Exited,
-                        None,
-                    ),
+                    None => (spec.title.clone(), PresenceStatus::Exited, None),
                 };
                 let mirror = mirrors.get(&id).cloned();
                 let terminal_wait = self.terminal_wait_of(&id);
@@ -754,7 +773,9 @@ impl Manager {
                     folder_chip,
                     mirror,
                     terminal_wait,
-                    launch_model: models::launch_model(&AdapterState::parse(&c.adapter_state).args),
+                    launch_model: models::launch_model(&spec.args),
+                    launch_mode: patchroom_prefs::launch_permission_mode(&spec.args),
+                    bypass_allowed: patchroom_prefs::bypass_allowed(&spec.args),
                     emoji: c.emoji,
                     emoji_flavor: c.emoji_flavor,
                 }
@@ -956,11 +977,14 @@ impl Manager {
                 req.cwd
             )));
         }
-        let spec = AdapterState {
+        let mut spec = AdapterState {
             command: req.command.clone().filter(|c| !c.is_empty()),
             args: req.args.clone().unwrap_or_default(),
             title: String::new(),
         };
+        if let Some(mode) = req.permission_mode.as_deref() {
+            spec.args = launch_args_with_mode(&spec, mode)?;
+        }
         let claude_sid = spec.is_claude().then(|| uuid::Uuid::new_v4().to_string());
         let name = req
             .name
