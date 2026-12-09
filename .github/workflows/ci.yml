@@ -48,6 +48,8 @@ jobs:
         run: bash scripts/test-repo-hygiene.sh
       - name: Commit emails self-test
         run: bash scripts/test-author-emails.sh
+      - name: Disk check self-test
+        run: bash scripts/test-disk-check.sh
       # Public repo: every new commit carries a GitHub noreply author and committer email.
       # Skipped for the dev-to-main promotion: each commit on dev passed this check on its own PR
       # into dev, or predates the check (three 2026-10-13 commits, already public, never rewritten).
@@ -106,7 +108,7 @@ jobs:
           # The macOS bundle: shell, crates, Cargo, tauri config, icons and bundle resources.
           has '^(src-tauri/|crates/|plugins/sounds/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|package\.json$|pnpm-lock\.yaml$)' && tauri=true
           # Anything that is not docs and not covered above still gets the cheap ubuntu checks.
-          other="$(grep -vE '(^\.github/workflows/gitleaks\.yml$|^scripts/(check|test)-repo-hygiene\.sh$|^scripts/(check|test)-author-emails\.sh$|^(crates|src-tauri|plugins|ui)/|^(Cargo\.(toml|lock)|rust-toolchain\.toml|rustfmt\.toml|clippy\.toml|package\.json|pnpm-(lock|workspace)\.yaml)$)' <<<"$files" || true)"
+          other="$(grep -vE '(^\.github/workflows/gitleaks\.yml$|^scripts/(check|test)-repo-hygiene\.sh$|^scripts/(check|test)-author-emails\.sh$|^scripts/(disk-check|test-disk-check)\.sh$|^(crates|src-tauri|plugins|ui)/|^(Cargo\.(toml|lock)|rust-toolchain\.toml|rustfmt\.toml|clippy\.toml|package\.json|pnpm-(lock|workspace)\.yaml)$)' <<<"$files" || true)"
           if [ -n "$other" ]; then rust=true; ui=true; fi
           emit "$rust" "$ui" "$tauri"
 

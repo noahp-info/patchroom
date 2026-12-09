@@ -25,6 +25,15 @@ bash scripts/setup-hooks.sh         # enable local git hooks, once per clone
 
 Run all checks before every push. CI runs the same set.
 
+## Disk
+
+- Run `bash scripts/disk-check.sh` before any full cargo build or test run. Exit 1 warns, exit 2 stops. It prints merged and clean worktrees and the `cargo clean` lines for idle ones. It deletes nothing.
+- Thresholds: `PATCHROOM_DISK_MIN_FREE_GB` (default 30, stop under half) and `PATCHROOM_BUILD_MAX_GB` (default 25, total across worktrees).
+- `new-worktree.sh` runs the check first and refuses on stop unless `PATCHROOM_DISK_OVERRIDE=1`.
+- Agents run `cargo clean` in their own worktree after their PR's CI is watched. Never clean another worktree.
+- Never share one `CARGO_TARGET_DIR` across parallel worktrees. Each worktree builds different code, so a shared dir makes every build overwrite the others' binaries and invalidate their caches, and the parallel builds block on one lock.
+- The dev profile keeps line tables only and drops dependency debug info (`Cargo.toml`). Backtraces in our crates keep file and line.
+
 ## Layout
 
 - `src-tauri/`: Tauri app shell. Keep it thin. Logic goes in `patchroom-core`.
