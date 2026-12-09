@@ -15,6 +15,13 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# Disk: debug info dominates target/. Keep file and line for panic backtraces in our own
+# crates and drop it for dependencies. Measured: see scripts/disk-check.sh and the PR notes.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
 # Debug builds run the search latency test and parse large transcripts; keep the hot
 # dependencies optimized so the debug app and the tests stay representative.
 [profile.dev.package.libsqlite3-sys]
