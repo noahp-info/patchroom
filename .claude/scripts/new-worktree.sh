@@ -4,7 +4,8 @@
 # WHY: two sessions sharing one checkout silently overwrite each other's work.
 # A worktree per task gives each its own directory and branch; they meet at a PR.
 # Dependencies are installed for real (pnpm install) so local lint/typecheck match CI.
-# The Rust target dir is per worktree; set CARGO_TARGET_DIR to share builds if disk matters.
+# The Rust target dir is per worktree. Never share one across parallel worktrees (see CLAUDE.md, Disk).
+# scripts/disk-check.sh runs first: it refuses on low disk unless PATCHROOM_DISK_OVERRIDE=1.
 #
 # Usage: bash .claude/scripts/new-worktree.sh <task-slug> [base-branch=dev]
 set -euo pipefail
@@ -14,6 +15,20 @@ base="${2:-dev}"
 root="$(git rev-parse --show-toplevel)"
 dir="$(dirname "$root")/$(basename "$root")-${slug}"
 branch="feat/${slug}"
+
+# Disk guard: exit 1 warns and continues, exit 2 stops.
+if [ -f "$root/scripts/disk-check.sh" ]; then
+  rc=0
+  bash "$root/scripts/disk-check.sh" || rc=$?
+  if [ "$rc" -eq 2 ]; then
+    if [ "${PATCHROOM_DISK_OVERRIDE:-0}" = 1 ]; then
+      echo "WARNING: disk is low, continuing because PATCHROOM_DISK_OVERRIDE=1."
+    else
+      echo "ERROR: disk is too low to create a worktree. Free space (see the list above) or set PATCHROOM_DISK_OVERRIDE=1."
+      exit 2
+    fi
+  fi
+fi
 
 git -C "$root" fetch --quiet origin
 
