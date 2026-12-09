@@ -1,4 +1,5 @@
 import { base64ToBytes, utf8ToBase64 } from '../lib/base64';
+import { MOCK_SEND_DEFAULTS } from './sendDefaults';
 import { toMillis } from '../lib/time';
 import { FIXTURE_HOME, makeFolderFixture, makeSmallFixture } from './folderFixture';
 import { historyFixture } from './historyFixture';
@@ -7,6 +8,7 @@ import type {
   ActivityRow,
   ChatItem,
   DetectedHook,
+  MessagingScan,
   DictationEvent,
   DictationLocales,
   FolderSession,
@@ -178,6 +180,8 @@ export interface MockControl {
   prefs(): Prefs;
   /** What `sound_hooks_detect` returns. */
   soundHooks: DetectedHook[];
+  /** What `messaging_detect` returns. */
+  messagingScan: MessagingScan;
   /**
    * Dictation calls in order: `start <locale> <secs>`, `stop <sid>`, `locales`,
    * `settings <pane>`. The mock helper says nothing by itself; tests drive it with `dictate`.
@@ -609,6 +613,7 @@ export function createMockIpc(opts: { banner?: boolean; persist?: boolean } = {}
     focusCalls: [],
     notifyTests: 0,
     soundHooks: [],
+    messagingScan: { servers: [], defaults: MOCK_SEND_DEFAULTS },
     dictationCalls: [],
     dictationSid: 0,
     dictate: (ev) => emit('dictation:event', { sid: control.dictationSid, ...ev }),
@@ -1361,6 +1366,9 @@ export function createMockIpc(opts: { banner?: boolean; persist?: boolean } = {}
     },
     async soundHooksDetect() {
       return control.soundHooks.map((h) => ({ ...h }));
+    },
+    async messagingDetect() {
+      return structuredClone(control.messagingScan);
     },
     async notifyTest() {
       control.notifyTests += 1;

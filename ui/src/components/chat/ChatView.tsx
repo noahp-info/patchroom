@@ -9,7 +9,14 @@ import {
   type CSSProperties,
 } from 'react';
 import { createPortal } from 'react-dom';
-import type { ChatItem, MarkInfo, PromptAnswer, SessionInfo, SubagentItem } from '../../ipc';
+import type {
+  ChatItem,
+  MarkInfo,
+  PromptAnswer,
+  SendDestination,
+  SessionInfo,
+  SubagentItem,
+} from '../../ipc';
 import { emojiName } from '../../lib/emoji';
 import { itemText } from '../../lib/itemText';
 import { buildRows, queuedRows } from '../../lib/rows';
@@ -329,6 +336,21 @@ export function ChatView({
         store.setView(id, 'terminal');
       },
       answer: (promptId: string, answer: PromptAnswer) => void model.answer(promptId, answer),
+      dontAsk: (dest: SendDestination) => {
+        const cur = store.getSnapshot().prefs?.messaging ?? {
+          gate: false,
+          extraTools: [],
+          offDefaults: [],
+          allow: [],
+          dontAsk: [],
+        };
+        const same = (d: SendDestination) =>
+          d.provider === dest.provider &&
+          d.channel === dest.channel &&
+          (d.workspace ?? null) === (dest.workspace ?? null);
+        if (cur.dontAsk.some(same)) return;
+        void store.setPrefs({ messaging: { ...cur, dontAsk: [...cur.dontAsk, dest] } });
+      },
       toggleMark: (itemKey, kind, emoji) => void store.toggleMark(id, itemKey, kind, emoji),
       copy: (item: ChatItem) => copyText(itemText(item)),
     }),
@@ -357,6 +379,11 @@ export function ChatView({
     pauseTimer.current = window.setTimeout(settle, 900);
   }, [store]);
   useEffect(() => () => window.clearTimeout(pauseTimer.current), []);
+  // The first send card ever: say where to make sends skip the card (Settings > Labs).
+  const sendCard = snap.prompts.some((p) => p.kind === 'send' && !p.resolved);
+  useEffect(() => {
+    if (visible && sendCard) store.showHint('messaging.gate');
+  }, [store, visible, sendCard]);
   // The model chip's one-time hints: a newer model in the bundle, or a label for a new model.
   const chipModel = snap.statusline?.chips.modelId;
   useEffect(() => {

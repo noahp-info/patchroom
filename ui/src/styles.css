@@ -4146,3 +4146,110 @@ body.dragging .sbe__grip {
 .copyline .copyline__btn:focus-visible {
   background: var(--hover);
 }
+
+/* Send gate card (Settings > Labs). One outline: the ask card's own. */
+.send-meta {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0;
+  padding: 10px 14px 4px;
+  --fs: 13px;
+}
+.send-meta-row {
+  display: contents;
+}
+.send-meta dt {
+  color: var(--muted);
+}
+.send-meta dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.send-msg {
+  margin: 6px 14px 10px;
+  padding: var(--ring-pad) 12px;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: var(--r-sm);
+  background: var(--code-bg);
+  overflow-wrap: anywhere;
+  --fs: 13px;
+}
+.send-msg > :first-child {
+  margin-top: 0;
+}
+.send-msg > :last-child {
+  margin-bottom: 0;
+}
+.send-edit {
+  display: grid;
+  gap: 4px;
+  padding: 6px 14px 10px;
+}
+.send-label {
+  --fs: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.send-text,
+.send-reason {
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-sm);
+  background: var(--box-bg);
+  color: var(--fg);
+  font: inherit;
+  --fs: 13px;
+}
+.send-text {
+  resize: vertical;
+  line-height: 1.45;
+}
+.send-reason {
+  flex: 1 1 24ch;
+  height: 30px;
+}
+.send-files {
+  list-style: none;
+  margin: 0;
+  padding: 0 14px 10px;
+  display: grid;
+  gap: 2px;
+  --fs: 12px;
+  font-family: var(--f-mono);
+}
+.send-files li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.send-files li::before {
+  content: 'Attachment: ';
+  font-family: var(--f-ui);
+  color: var(--muted);
+}
+.send-confirm-q {
+  flex: 1 1 100%;
+  font-weight: 700;
+  --fs: 13px;
+  overflow-wrap: anywhere;
+}
+.send-dontask {
+  flex: 1 1 20ch;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  --fs: 12px;
+}
+.send-dontask input {
+  accent-color: var(--accent);
+  flex: none;
+}

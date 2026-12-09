@@ -1081,3 +1081,77 @@
   margin: 0;
   color: var(--muted);
 }
+
+/* Settings > Labs (send gate). Lists are filled rows, never boxes (DESIGN.md, Box rule). */
+.lab-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--ring-gap);
+  max-width: 72ch;
+}
+.lab-list--tight {
+  gap: 0;
+  margin: 0;
+  padding: var(--ring-pad) 0 0;
+}
+.lab-list--tight .chk {
+  margin: 2px 0;
+}
+.lab-row {
+  display: grid;
+  gap: 2px;
+  padding: 6px var(--ring-pad);
+  border-radius: var(--r-sm);
+  background: var(--hover);
+  font-size: 13px;
+  min-width: 0;
+}
+.lab-row--line {
+  display: flex;
+  align-items: center;
+  gap: var(--group-gap);
+}
+.lab-row__grow {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lab-row__meta,
+.lab-row__tools {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.lab-list code,
+.lab-row code {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.lab-details {
+  margin: var(--group-gap) 0 0;
+  max-width: 72ch;
+}
+.lab-details > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  width: fit-content;
+}
+.lab-details[open] {
+  max-height: 260px;
+  overflow: auto;
+}
+.lab-form .pf-seg {
+  height: 30px;
+}
+.prefs .btn.quiet {
+  background: transparent;
+  color: var(--link);
+}
+.prefs .btn.quiet:hover,
+.prefs .btn.quiet:focus-visible {
+  background: var(--hover);
+}

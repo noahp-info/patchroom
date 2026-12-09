@@ -77,6 +77,10 @@ export const HINTS = {
     action: { label: 'Chat settings', tab: 'themes', setting: 'themes.carrydraft' },
     choices: [{ label: 'Turn on', choice: 'carry-on' }],
   },
+  'messaging.gate': {
+    text: 'Claude asks before it posts to Slack or Discord. To let one session post to one channel without asking, add a rule in Settings > Labs.',
+    action: { label: 'Open Labs settings', tab: 'labs', setting: 'labs.allow' },
+  },
   'dictation.settings': {
     text: 'Dictation runs on this Mac. Pick its language, shortcut and silence timeout in Settings > Dictation.',
     action: { label: 'Dictation settings', tab: 'dictation' },

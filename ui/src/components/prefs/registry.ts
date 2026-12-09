@@ -18,6 +18,7 @@ export const SECTIONS = [
   { id: 'history', label: 'History' },
   { id: 'models', label: 'Models' },
   { id: 'updates', label: 'Updates' },
+  { id: 'labs', label: 'Labs' },
   { id: 'accounts', label: 'Accounts' },
 ] as const;
 export type SectionId = (typeof SECTIONS)[number]['id'];
@@ -435,6 +436,48 @@ export const SETTINGS: readonly SettingEntry[] = [
     keywords: ['privacy', 'permission', 'denied', 'allow', 'system settings', 'microphone'],
   },
 
+  // Labs
+  {
+    id: 'labs.sendgate',
+    section: 'labs',
+    label: 'Ask before agents send to Slack or Discord',
+    description:
+      'Holds every Slack or Discord send, post, reply, reaction or upload from an agent until you click Send.',
+    keywords: ['slack', 'discord', 'messaging', 'send gate', 'mcp', 'approve', 'post', 'labs'],
+  },
+  {
+    id: 'labs.servers',
+    section: 'labs',
+    label: 'Slack and Discord servers found',
+    description:
+      'MCP servers and plugins in your Claude Code settings, and the tools the gate holds.',
+    keywords: ['slack', 'discord', 'plugin', 'mcp', 'detect'],
+    conditional: true,
+  },
+  {
+    id: 'labs.tools',
+    section: 'labs',
+    label: 'Gated tools',
+    description: 'The send tools the gate holds, and your own tool names to add.',
+    keywords: ['tools', 'matcher', 'pattern', 'mcp'],
+    conditional: true,
+  },
+  {
+    id: 'labs.allow',
+    section: 'labs',
+    label: 'Send without asking',
+    description: 'Rules that let one session or folder post to one channel with no card.',
+    keywords: ['allowlist', 'allow', 'auto', 'rule', 'channel', 'bot channel'],
+    conditional: true,
+  },
+  {
+    id: 'labs.dontask',
+    section: 'labs',
+    label: 'Skip the confirm step',
+    description: 'Destinations where Send goes out on the first click.',
+    keywords: ["don't ask", 'confirm', 'skip'],
+    conditional: true,
+  },
   // Updates
   {
     id: 'updates.app',

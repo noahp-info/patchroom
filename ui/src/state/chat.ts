@@ -8,6 +8,7 @@ import type {
   PromptPendingEvent,
   QuestionDef,
   ResolvedBy,
+  SendCard,
   StatuslineUpdateEvent,
 } from '../ipc';
 
@@ -23,6 +24,8 @@ export interface PromptState {
   questions?: QuestionDef[];
   /** "Always allow" has a CLI suggestion to apply. Defaults to true when the backend omits it. */
   canAlways?: boolean;
+  /** A gated send's card (kind `send`). */
+  send?: SendCard;
   /** Handed to the terminal: chat no longer answers it, the TUI dialog does. */
   handedOff?: boolean;
   /** Arrival time, ms. Orders the prompt among the log rows. */
@@ -670,6 +673,7 @@ export class ChatModel {
         toolUseId: e.toolUseId ?? prev.toolUseId,
         questions: e.questions ?? prev.questions,
         canAlways: e.canAlways,
+        send: e.send ?? prev.send,
       });
       return;
     }
@@ -683,6 +687,7 @@ export class ChatModel {
         toolUseId: e.toolUseId,
         questions: e.questions,
         canAlways: e.canAlways,
+        send: e.send,
         at: Date.now(),
       },
     ];

@@ -5,6 +5,7 @@ import '../../styles.css';
 import { PrefsPane } from './index.ts';
 import { createMockPrefsApi, type HookDetect } from './ipc.ts';
 import { setPrefsApi } from './store.ts';
+import { MOCK_SEND_DEFAULTS } from '../../ipc/sendDefaults.ts';
 import type { TabId } from './PrefsPane.tsx';
 import { decideSound, eventsForHook, hookKeepsEvent } from '../../sound/decide.ts';
 import { resolveChoice } from '../../sound/mix.ts';
@@ -18,7 +19,8 @@ import type { StylableTerm } from '../../theme/terminal.ts';
 /**
  * Test and design harness: the prefs pane over a themed app shell on the mock prefs backend.
  * Served by Vite at /src/components/prefs/harness.html. Not part of the production bundle.
- * Query: `hooks=Stop,TaskCompleted` seeds detected hooks, `dms=2` seeds two DMs.
+ * Query: `hooks=Stop,TaskCompleted` seeds detected hooks, `dms=2` seeds two DMs,
+ * `msgservers=1` seeds Slack and Discord MCP servers for Settings > Labs.
  */
 const q = new URLSearchParams(window.location.search);
 const list = (k: string) => (q.get(k) ?? '').split(',').filter(Boolean);
@@ -43,7 +45,36 @@ const detected: HookDetect[] = [
     guarded: true,
   })),
 ];
+// `msgservers=1`: a Slack plugin and a Discord server in the Claude Code settings (Labs).
+const messaging = q.has('msgservers')
+  ? {
+      servers: [
+        {
+          name: 'slack@claude-plugins-official',
+          provider: 'slack' as const,
+          source: 'plugin' as const,
+          path: '/Users/alex/.claude/plugins/slack/.mcp.json',
+          prefix: 'mcp__plugin_slack_slack__',
+          gated: [
+            'mcp__plugin_slack_slack__slack_send_message',
+            'mcp__plugin_slack_slack__slack_schedule_message',
+            'mcp__plugin_slack_slack__slack_add_reaction',
+          ],
+        },
+        {
+          name: 'discord',
+          provider: 'discord' as const,
+          source: 'user' as const,
+          path: '/Users/alex/.claude.json',
+          prefix: 'mcp__discord__',
+          gated: ['mcp__discord__send-message', 'mcp__discord__send_message'],
+        },
+      ],
+      defaults: MOCK_SEND_DEFAULTS,
+    }
+  : undefined;
 const mockApi = createMockPrefsApi({
+  messaging,
   detected,
   storageKey: q.has('fresh') ? undefined : 'pr.prefs.harness',
 });

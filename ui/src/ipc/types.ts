@@ -376,6 +376,8 @@ export interface Ipc {
   prefsGet(): Promise<Prefs>;
   prefsSet(patch: Partial<Prefs>): Promise<Prefs>;
   soundHooksDetect(): Promise<DetectedHook[]>;
+  /** Slack and Discord MCP servers in the files Claude Code reads (read only). */
+  messagingDetect(): Promise<MessagingScan>;
   notifyTest(): Promise<void>;
   /** Sound packs (the SOUND-PACKS build bar). */
   soundPacks(): Promise<PackInfo[]>;
@@ -552,7 +554,7 @@ export interface ChatHistory {
   hasMore: boolean;
 }
 
-export type PromptKind = 'permission' | 'question' | 'plan';
+export type PromptKind = 'permission' | 'question' | 'plan' | 'send';
 
 export type PromptAnswer =
   | { kind: 'allow' }
@@ -560,7 +562,74 @@ export type PromptAnswer =
   | { kind: 'deny'; message?: string }
   | { kind: 'questions'; answers: Record<string, string> }
   /** Hand the prompt to the TUI: the hook lets go and the terminal dialog is the answerer. */
-  | { kind: 'terminal' };
+  | { kind: 'terminal' }
+  /** Approve a gated send. `text` replaces the message text (Edit). */
+  | { kind: 'send'; text?: string };
+
+/** Where a gated send goes (Settings > Labs, send gate). */
+export interface SendDestination {
+  provider: 'slack' | 'discord' | 'other';
+  /** Slack workspace or Discord server, when the call names one. */
+  workspace?: string;
+  /** Channel id or name, or the DM user. Empty when the call names none. */
+  channel: string;
+}
+
+export type SendAction =
+  'send' | 'reply' | 'schedule' | 'react' | 'upload' | 'dm' | 'edit' | 'delete' | 'create';
+
+/** An allowlist rule: sends from a session or folder into one destination need no card. */
+export interface SendAllowRule {
+  scope: 'session' | 'folder';
+  /** Conversation id, or an absolute folder. */
+  target: string;
+  /** The session name when the rule was made. */
+  label?: string;
+  destination: SendDestination;
+}
+
+/** The send card's view of a gated call. Built from the tool input; never stored. */
+export interface SendCard {
+  action: SendAction;
+  destination: SendDestination;
+  thread?: string;
+  text?: string;
+  /** The input field that holds the text. Absent: the message cannot be edited. */
+  textField?: string;
+  emoji?: string;
+  attachments: string[];
+  when?: string;
+  session: { id: string; name: string; cwd?: string | null };
+  /** Send skips the confirm step for this destination. */
+  dontAsk: boolean;
+  /** Set when an allowlist rule sent it without a card: the record of that send. */
+  auto?: SendAllowRule;
+}
+
+/** Settings > Labs > Agent send gate. Absent: off. */
+export interface MessagingPrefs {
+  gate: boolean;
+  extraTools: string[];
+  offDefaults: string[];
+  allow: SendAllowRule[];
+  dontAsk: SendDestination[];
+}
+
+/** `messaging_detect`: the servers found, and the default send-tool patterns. */
+export interface MessagingScan {
+  servers: DetectedServer[];
+  defaults: string[];
+}
+
+/** A Slack or Discord MCP server found in the files Claude Code reads. */
+export interface DetectedServer {
+  name: string;
+  provider: 'slack' | 'discord';
+  source: 'user' | 'project' | 'local' | 'plugin';
+  path: string;
+  prefix: string;
+  gated: string[];
+}
 
 export type ResolvedBy = 'chat' | 'terminal' | 'timeout' | 'interrupt';
 
@@ -578,6 +647,8 @@ export interface PromptPendingEvent {
   questions?: QuestionDef[];
   /** The CLI offered its own permission suggestions, so "Always allow" has a rule to apply. */
   canAlways?: boolean;
+  /** A gated send's card. */
+  send?: SendCard;
 }
 export interface PromptResolvedEvent {
   id: string;
@@ -717,6 +788,8 @@ export interface Prefs {
   dictation?: DictationPrefs;
   /** The History panel's grouping, remembered from its header toggle. Absent: folder. */
   history?: { groupBy: HistoryGroup };
+  /** Settings > Labs > Agent send gate. Absent: off. */
+  messaging?: MessagingPrefs;
 }
 
 /** Tools a bundle entry can name. */

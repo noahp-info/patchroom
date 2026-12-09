@@ -1,8 +1,9 @@
 import { useId, useState } from 'react';
-import type { PromptAnswer, QuestionDef } from '../../ipc';
+import type { PromptAnswer, QuestionDef, SendDestination } from '../../ipc';
 import { Markdown } from '../../lib/markdown';
 import { inputText, toolLabel, toolSummary } from '../../lib/tools';
 import type { PromptState } from '../../state/chat';
+import { SendAsk } from './SendAsk';
 
 export interface AskProps {
   prompt: PromptState;
@@ -15,6 +16,8 @@ export interface AskProps {
   onTerminal(): void;
   /** Show the terminal view only, for a prompt that already moved there. */
   onShowTerminal(): void;
+  /** A send card's "Don't ask next time" for its destination. */
+  onDontAsk?(dest: SendDestination): void;
 }
 
 /** Plain permissions wait this long in chat before the terminal dialog takes over. */
@@ -485,7 +488,7 @@ function PlanAsk({
   );
 }
 
-/** The ask widget for one prompt: permission, AskUserQuestion or plan approval. */
+/** The ask widget for one prompt: permission, AskUserQuestion, plan approval or a gated send. */
 export function AskWidget(props: AskProps) {
   switch (props.prompt.kind) {
     case 'permission':
@@ -500,5 +503,9 @@ export function AskWidget(props: AskProps) {
       return <QuestionAsk {...props} />;
     case 'plan':
       return <PlanAsk {...props} />;
+    case 'send':
+      return (
+        <SendAsk prompt={props.prompt} onAnswer={props.onAnswer} onDontAsk={props.onDontAsk} />
+      );
   }
 }
