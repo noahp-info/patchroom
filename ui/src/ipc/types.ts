@@ -58,6 +58,10 @@ export interface SessionInfo {
   emojiFlavor?: EmojiFlavor | null;
   /** The `--model` the DM launches and resumes with (set by a confirmed switch). */
   launchModel?: string | null;
+  /** The `--permission-mode` the DM launched with (its starting mode). */
+  launchMode?: string | null;
+  /** Launched with a bypass flag: bypass permissions is in its Shift+Tab cycle. */
+  bypassAllowed?: boolean;
 }
 
 /** How an emoji is drawn: the system's Apple Color Emoji or the bundled Noto Color Emoji. */
@@ -120,6 +124,19 @@ export interface SessionCreateArgs {
   command?: string;
   args?: string[];
   name?: string;
+  /** Claude Code's `--permission-mode` for the new session (the starting mode). */
+  permissionMode?: PermissionMode;
+}
+
+/** Claude Code permission modes Patchroom can start in and switch to. */
+export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'auto' | 'bypassPermissions';
+
+/** The starting permission mode: a default, with overrides per folder and per section. */
+export interface PermissionModePrefs {
+  /** Absent or null: no flag, Claude Code's own default. */
+  default?: PermissionMode | null;
+  perFolder: Record<string, PermissionMode>;
+  perSection: Record<string, PermissionMode>;
 }
 
 export interface PtyOutputEvent {
@@ -717,6 +734,8 @@ export interface Prefs {
   dictation?: DictationPrefs;
   /** The History panel's grouping, remembered from its header toggle. Absent: folder. */
   history?: { groupBy: HistoryGroup };
+  /** The permission mode new sessions start in. Absent: Claude Code's own default. */
+  permissionModes?: PermissionModePrefs;
 }
 
 /** Tools a bundle entry can name. */

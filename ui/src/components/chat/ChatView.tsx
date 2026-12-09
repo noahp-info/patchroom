@@ -13,7 +13,12 @@ import type { ChatItem, MarkInfo, PromptAnswer, SessionInfo, SubagentItem } from
 import { emojiName } from '../../lib/emoji';
 import { itemText } from '../../lib/itemText';
 import { buildRows, queuedRows } from '../../lib/rows';
-import { inTerminalDialog, type AppStore, type ModelSwitch } from '../../state/store';
+import {
+  inTerminalDialog,
+  type AppStore,
+  type ModeSwitch,
+  type ModelSwitch,
+} from '../../state/store';
 import type { ModelCatalog } from '../../ipc';
 import { hintPlace, type HintId } from '../../lib/hints';
 import { Hint } from '../Hint';
@@ -52,6 +57,8 @@ export interface ChatViewProps {
   hintVars?: Record<string, string> | null;
   /** A model switch in progress for this DM. */
   modelSwitch?: ModelSwitch;
+  /** A permission mode switch in progress for this DM. */
+  modeSwitch?: ModeSwitch;
   catalog?: ModelCatalog;
 }
 
@@ -209,6 +216,7 @@ export function ChatView({
   hint = null,
   hintVars = null,
   modelSwitch,
+  modeSwitch,
   catalog,
 }: ChatViewProps) {
   const id = session.id;
@@ -371,6 +379,8 @@ export function ChatView({
   const ended = session.status === 'exited';
   const mirrored = !!session.mirror;
   const dialog = !mirrored && inTerminalDialog(session);
+  // Shift+Tab in the composer reaches Claude only when Claude is running here with no dialog up.
+  const live = !ended && !mirrored && !dialog;
 
   const ctx = useMemo(() => ({ store, sessionId: id }), [store, id]);
 
@@ -494,6 +504,7 @@ export function ChatView({
               store.openFallback(id, 'Answer it here. Esc or \u2318J returns to chat.')
             }
             onSend={(t) => store.sendText(id, t)}
+            onCycleMode={live ? () => store.cycleMode(id) : undefined}
             onStop={() => store.stopTurn(id)}
             onPasteImage={(f) => store.pasteImage(id, f)}
             dictation={{
@@ -518,11 +529,11 @@ export function ChatView({
             sessionId={id}
             status={session.status}
             modelSwitch={modelSwitch}
+            modeSwitch={modeSwitch}
             catalog={catalog}
             prefs={prefs}
             statusline={snap.statusline}
             cwd={session.cwd}
-            onCycleMode={() => store.cycleMode(id)}
           />
         </div>
         {thread && thread.sessionId === id && (

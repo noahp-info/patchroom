@@ -452,6 +452,7 @@ export function App() {
               hint={state.hint}
               hintVars={state.hintVars}
               modelSwitch={state.modelSwitch[active.id]}
+              modeSwitch={state.modeSwitch[active.id]}
               catalog={state.catalog}
             />
           )}

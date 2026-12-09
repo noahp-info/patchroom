@@ -79,11 +79,20 @@ test.describe('session parity: status strip without doubles', () => {
     await expect(page.getByTestId('statusline')).toHaveCount(0);
   });
 
-  test('the mode chip still cycles the mode', async ({ page }) => {
+  test('the mode chip switches the mode from its picker', async ({ page }) => {
     const id = await openChat(page, []);
     await feed(page, id);
     await chip(page, 'mode').click();
+    await page.getByRole('option', { name: /Auto/ }).click();
+    await expect(chip(page, 'mode')).toHaveText('auto');
     expect(await page.evaluate(() => window.__PR_MOCK__!.modeCycles)).toEqual([id]);
+  });
+
+  test('the mode chip shows even when the statusLine prints the mode', async ({ page }) => {
+    const id = await openChat(page, []);
+    await feed(page, id, 'Opus 4.8 | plan', { model: 'Opus 4.8', mode: 'plan' });
+    await expect(chip(page, 'model')).toHaveCount(0);
+    await expect(chip(page, 'mode')).toHaveText('plan');
   });
 });
 

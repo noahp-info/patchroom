@@ -1,5 +1,6 @@
 import { base64ToBytes, utf8ToBase64 } from '../lib/base64';
 import { toMillis } from '../lib/time';
+import { modeOf, nextMode } from '../lib/modes';
 import { FIXTURE_HOME, makeFolderFixture, makeSmallFixture } from './folderFixture';
 import { historyFixture } from './historyFixture';
 import { syntheticChat, syntheticThread, bigChat } from './synthetic';
@@ -128,6 +129,11 @@ export interface MockControl {
   marks: string[];
   /** Every `statusline_cycle_mode`. */
   modeCycles: string[];
+  /**
+   * What one Shift+Tab does to the reported mode. `cycle` (default): the next mode in Claude's
+   * order. `stuck`: nothing changes. A map: from-mode to the mode reported instead.
+   */
+  modeCycle: 'cycle' | 'stuck' | Record<string, string>;
   /** Every `chat_history` call. */
   historyCalls: { id: string; before?: string; limit?: number }[];
   /** Every `session_view` hint. */
@@ -355,6 +361,8 @@ export function createMockIpc(opts: { banner?: boolean; persist?: boolean } = {}
   control: MockControl;
 } {
   const sessions = new Map<string, SessionInfo>();
+  /** The last statusline per session, so a mode key can repaint it with a new mode. */
+  const lastStatus = new Map<string, { text: string; chips: StatusChips }>();
   const sections = new Map<string, SectionInfo>();
   const handlers = new Map<string, Set<Handler>>();
   const chats = new Map<string, ChatItem[]>();
@@ -562,6 +570,7 @@ export function createMockIpc(opts: { banner?: boolean; persist?: boolean } = {}
     answers: [],
     marks: [],
     modeCycles: [],
+    modeCycle: 'cycle',
     historyCalls: [],
     threadCalls: [],
     views: [],
@@ -757,6 +766,7 @@ export function createMockIpc(opts: { banner?: boolean; persist?: boolean } = {}
     },
     badges: (id) => badges.get(id) ?? { unread: 0, needsYou: false },
     setStatusline(id, text, chips = {}) {
+      lastStatus.set(id, { text, chips });
       emit('statusline:update', { id, text, chips });
     },
     emitOutput: (id, base64) => emit('pty:output', { id, data: base64 }),
@@ -794,6 +804,9 @@ export function createMockIpc(opts: { banner?: boolean; persist?: boolean } = {}
         hasDraft: false,
         mirror: info.mirror ?? null,
         terminalWait: null,
+        launchModel: info.launchModel ?? null,
+        launchMode: info.launchMode ?? null,
+        bypassAllowed: info.bypassAllowed ?? false,
       };
       sessions.set(s.id, s);
       control.writes[s.id] = [];
@@ -833,12 +846,26 @@ export function createMockIpc(opts: { banner?: boolean; persist?: boolean } = {}
       control.creates.push(structuredClone(args));
       const at = args.args?.indexOf('--model') ?? -1;
       const launch = at >= 0 ? args.args?.[at + 1] : undefined;
-      const s = control.addSession({ cwd: args.cwd, name: args.name, launchModel: launch ?? null });
+      const mode = args.permissionMode;
+      const s = control.addSession({
+        cwd: args.cwd,
+        name: args.name,
+        launchModel: launch ?? null,
+        launchMode: mode ?? null,
+        bypassAllowed: mode === 'bypassPermissions',
+      });
+      // Claude's footer names the mode it launched in.
+      if (mode && !launch) setTimeout(() => control.setStatusline(s.id, '', { mode }), 30);
       control.spawns.push(s.id);
       // The CLI's first statusline names the model it launched on.
       if (launch) {
         setTimeout(
-          () => control.setStatusline(s.id, '', { model: modelName(launch), modelId: launch }),
+          () =>
+            control.setStatusline(s.id, '', {
+              model: modelName(launch),
+              modelId: launch,
+              ...(mode ? { mode } : {}),
+            }),
           30,
         );
       }
@@ -1134,6 +1161,18 @@ export function createMockIpc(opts: { banner?: boolean; persist?: boolean } = {}
     },
     async statuslineCycleMode(id) {
       control.modeCycles.push(id);
+      // The footer repaints after the key lands; the backend reads it ~300 ms later.
+      const last = lastStatus.get(id) ?? { text: '', chips: {} };
+      const from = modeOf(last.chips);
+      const how = control.modeCycle;
+      const to =
+        how === 'stuck'
+          ? null
+          : how === 'cycle'
+            ? nextMode(from, !!sessions.get(id)?.bypassAllowed || from === 'bypassPermissions')
+            : (how[from] ?? nextMode(from, !!sessions.get(id)?.bypassAllowed));
+      if (to)
+        setTimeout(() => control.setStatusline(id, last.text, { ...last.chips, mode: to }), 60);
     },
     async sessionView(id, view) {
       control.views.push({ id, view });
