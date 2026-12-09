@@ -1076,6 +1076,12 @@ impl Manager {
             if let Some(wrapper) = self.cfg.statusline_bin.as_ref().filter(|p| p.is_file()) {
                 settings = settings.with_statusline(wrapper, self.user_status_line_padding(cwd));
             }
+            // Settings > Labs > Agent send gate: Slack and Discord sends wait for a card.
+            let gate = self.prefs_get().messaging;
+            if gate.gate {
+                settings = settings
+                    .with_send_gate(patchroom_prefs::messaging::matcher_regex(&gate.patterns()));
+            }
             let file = self.write_launch_settings(id, &settings)?;
             args.push("--settings".into());
             args.push(file.to_string_lossy().into_owned());
@@ -1450,6 +1456,7 @@ impl Manager {
             BridgeEvent::Permission(p) => self.on_permission_prompt(p),
             BridgeEvent::Question(q) => self.on_question_prompt(q),
             BridgeEvent::Plan(p) => self.on_plan_prompt(p),
+            BridgeEvent::Send(p) => self.on_send_prompt(p),
             BridgeEvent::Resolved(r) => self.on_prompt_resolved(r),
             BridgeEvent::Statusline(rec) => self.on_statusline(rec),
             BridgeEvent::OpenUrl(rec) => self.sink.emit(UiEvent::OpenUrl {

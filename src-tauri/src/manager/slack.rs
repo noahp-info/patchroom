@@ -829,6 +829,34 @@ impl Manager {
         found
     }
 
+    /// `messaging_detect`: Slack and Discord MCP servers and plugins in the files Claude Code
+    /// reads (`~/.claude.json`, project `.mcp.json`, enabled plugins), with the send tools the
+    /// gate would hold for each. Read only.
+    #[must_use]
+    pub fn messaging_detect(&self) -> patchroom_prefs::messaging::Scan {
+        let cfg = self.cfg.claude_config_dir.as_deref();
+        // `~/.claude.json` sits next to the default config dir; a custom `CLAUDE_CONFIG_DIR`
+        // keeps its own `.claude.json` inside.
+        let home_json = cfg.map(|c| {
+            if c.file_name().is_some_and(|n| n == ".claude") {
+                c.with_file_name(".claude.json")
+            } else {
+                c.join(".claude.json")
+            }
+        });
+        patchroom_prefs::messaging::Scan {
+            servers: patchroom_prefs::messaging::detect_servers(
+                home_json.as_deref(),
+                cfg,
+                &self.project_dirs(),
+            ),
+            defaults: patchroom_prefs::messaging::DEFAULT_SEND_TOOLS
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
+        }
+    }
+
     fn cached_hooks(&self) -> Vec<DetectedHook> {
         if let Some((at, h)) = lock(&self.slack.hooks).as_ref() {
             if at.elapsed() < HOOK_CACHE {

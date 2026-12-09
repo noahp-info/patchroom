@@ -637,6 +637,19 @@ pub async fn sound_hooks_detect(state: State<'_, SessionManager>) -> CmdResult<V
         .map_err(|e| e.to_string())
 }
 
+/// `messaging_detect {} -> {servers: [{name, provider, source, path, prefix, gated}], defaults}`:
+/// Slack and Discord MCP servers in the files Claude Code reads, read only, and the default
+/// send-tool patterns (Settings > Labs, send gate).
+#[tauri::command]
+pub async fn messaging_detect(
+    state: State<'_, SessionManager>,
+) -> CmdResult<patchroom_prefs::messaging::Scan> {
+    let m = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || m.messaging_detect())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// `sound_packs {} -> [{id, name, description, kind, license, author, events, norm?}]` (plus `source`
 /// and, for generated packs, `notes`).
 #[tauri::command]

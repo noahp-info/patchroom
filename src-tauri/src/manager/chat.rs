@@ -28,9 +28,10 @@ use std::time::Instant;
 use patchroom_bridge::statusline::{chips_from_payload, resolve_user_status_line, Chips};
 use patchroom_bridge::{
     PermissionAnswer, PermissionPrompt, PlanPrompt, PromptId, PromptResolved, QuestionAnswers,
-    QuestionPrompt, Resolution, StatuslineRecord,
+    QuestionPrompt, Resolution, SendAnswer, SendPrompt, StatuslineRecord,
 };
 use patchroom_claude::{Adapter, Cursor, Locator, Meta, Page, Update, Watcher};
+use patchroom_prefs::messaging;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -64,6 +65,8 @@ enum PromptKind {
     Permission,
     Question,
     Plan,
+    /// A Slack or Discord send held by the send gate (Labs).
+    Send,
 }
 
 impl PromptKind {
@@ -72,6 +75,7 @@ impl PromptKind {
             PromptKind::Permission => "permission",
             PromptKind::Question => "question",
             PromptKind::Plan => "plan",
+            PromptKind::Send => "send",
         }
     }
 }
@@ -83,6 +87,10 @@ struct OpenPrompt {
     tool_use_id: Option<String>,
     questions: Option<Value>,
     can_always: bool,
+    /// The send card: destination, text, attachments, session, don't-ask, auto rule.
+    send: Option<Value>,
+    /// The send's text field and original text, so an edit replaces exactly that field.
+    send_text: Option<(String, String)>,
     /// `prompt:pending` was sent.
     emitted: bool,
     /// `prompt:pending` went out without a `toolUseId`; re-emit it when the line lands.
@@ -268,6 +276,12 @@ pub enum PromptAnswer {
     },
     /// Hand the prompt to the terminal (the hook releases and the TUI decides).
     Terminal,
+    /// Approve a gated send. `text`, when set, replaces the message text (Edit).
+    Send {
+        /// The edited message text.
+        #[serde(default)]
+        text: Option<String>,
+    },
 }
 
 /// Result of `chat_image`.
@@ -613,7 +627,11 @@ impl Manager {
             .map(|p| p.kind)
             .ok_or_else(|| Error::Invalid(format!("{prompt_id} is not pending")))?;
         let to_err = |e: patchroom_bridge::AnswerError| Error::Invalid(e.to_string());
+        if kind == PromptKind::Send {
+            return self.answer_send(&chat, pid, answer);
+        }
         match answer {
+            PromptAnswer::Send { .. } => Err(Error::Invalid("only a gated send takes send".into())),
             PromptAnswer::Terminal => {
                 if self.bridge.release_to_terminal(pid) {
                     Ok(())
@@ -675,6 +693,56 @@ impl Manager {
                 self.bridge.answer_question(pid, qa).map_err(to_err)
             }
         }
+    }
+
+    /// Answer a send held by the send gate: Send (as written, or with edited text) or Deny.
+    fn answer_send(&self, chat: &Chat, pid: PromptId, answer: PromptAnswer) -> Result<()> {
+        let to_err = |e: patchroom_bridge::AnswerError| Error::Invalid(e.to_string());
+        let answer = match answer {
+            PromptAnswer::Send { text } => {
+                let updated_input = match text {
+                    None => None,
+                    Some(text) => {
+                        let st = lock(&chat.state);
+                        let p = st
+                            .prompts
+                            .get(&pid)
+                            .ok_or_else(|| Error::Invalid(format!("{pid} is not pending")))?;
+                        let (field, original) = p.send_text.clone().ok_or_else(|| {
+                            Error::Invalid("this send has no message text to edit".into())
+                        })?;
+                        if text.trim().is_empty() {
+                            return Err(Error::Invalid("the message is empty".into()));
+                        }
+                        if text == original {
+                            None
+                        } else {
+                            Some(
+                                messaging::with_text(&p.tool_input, &field, &text).ok_or_else(
+                                    || Error::Invalid("this send has no message text to edit".into()),
+                                )?,
+                            )
+                        }
+                    }
+                };
+                SendAnswer::Allow { updated_input }
+            }
+            PromptAnswer::Deny { message } => SendAnswer::Deny {
+                message: message
+                    .filter(|m| !m.trim().is_empty())
+                    .map(|m| format!("The person declined to send this message in Patchroom. Their reason: {m}"))
+                    .unwrap_or_else(|| {
+                        "The person declined to send this message in Patchroom. Nothing was sent."
+                            .to_owned()
+                    }),
+            },
+            _ => {
+                return Err(Error::Invalid(
+                    "a gated send takes send or deny; it has no terminal dialog".into(),
+                ))
+            }
+        };
+        self.bridge.answer_send(pid, answer).map_err(to_err)
     }
 
     /// Answer a plan approval through the TUI dialog: release the hold, wait for the dialog
@@ -885,6 +953,8 @@ impl Manager {
                 tool_use_id: None,
                 questions: None,
                 can_always,
+                send: None,
+                send_text: None,
                 emitted: false,
                 awaiting_link: false,
                 since: Instant::now(),
@@ -947,6 +1017,74 @@ impl Manager {
         }
     }
 
+    /// A Slack or Discord send waits behind the send gate. An allowlist rule the user made
+    /// approves it at once and leaves a sent record in chat; anything else gets the card.
+    pub(super) fn on_send_prompt(self: &Arc<Self>, p: &SendPrompt) {
+        let Some((key, chat)) = self.chat_for_prompt(p.id, p.session.key.as_deref()) else {
+            return;
+        };
+        let key = key.as_str();
+        let prefs = self.prefs_get().messaging;
+        let info = messaging::describe(&p.tool_name, &p.tool_input);
+        let conv = self.conversation(key).ok();
+        let cwd = p
+            .cwd
+            .clone()
+            .or_else(|| conv.as_ref().and_then(|c| c.cwd.clone()));
+        let rule = prefs
+            .allowed_by(key, cwd.as_deref(), &info.destination)
+            .cloned();
+        let mut card = serde_json::to_value(&info).unwrap_or(Value::Null);
+        card["session"] = json!({
+            "id": key,
+            "name": conv.as_ref().map(|c| c.name.clone()).unwrap_or_default(),
+            "cwd": cwd,
+        });
+        card["dontAsk"] = json!(prefs.dont_ask_for(&info.destination));
+        if let Some(r) = &rule {
+            card["auto"] = serde_json::to_value(r).unwrap_or(Value::Null);
+        }
+        let mut input = p.tool_input.clone();
+        patchroom_claude::cap_strings(&mut input, PROMPT_INPUT_STRING_LIMIT);
+        {
+            let mut st = lock(&chat.state);
+            st.prompts.insert(
+                p.id,
+                OpenPrompt {
+                    kind: PromptKind::Send,
+                    tool_name: p.tool_name.clone(),
+                    tool_input: p.tool_input.clone(),
+                    tool_use_id: p.tool_use_id.clone(),
+                    questions: None,
+                    can_always: false,
+                    send: Some(card),
+                    send_text: info.text_field.clone().zip(info.text.clone()),
+                    emitted: true,
+                    awaiting_link: false,
+                    since: Instant::now(),
+                    at_ms: now_ms(),
+                },
+            );
+            if let Some(open) = st.prompts.get(&p.id) {
+                self.sink.emit(UiEvent::PromptPending {
+                    id: key.to_owned(),
+                    payload: pending_payload_with(key, p.id, open, &input),
+                });
+            }
+        }
+        if rule.is_some() {
+            // Only an explicit Settings rule gets here; the record stays in chat.
+            let _ = self.bridge.answer_send(
+                p.id,
+                SendAnswer::Allow {
+                    updated_input: None,
+                },
+            );
+        } else {
+            self.reconcile_needs_you(key, "prompt-open", "send held", false);
+        }
+    }
+
     pub(super) fn on_question_prompt(self: &Arc<Self>, q: &QuestionPrompt) {
         let Some((key, chat)) = self.chat_for_prompt(q.id, q.session.key.as_deref()) else {
             return;
@@ -973,6 +1111,8 @@ impl Manager {
                         tool_use_id,
                         questions: Some(questions),
                         can_always: false,
+                        send: None,
+                        send_text: None,
                         emitted: true,
                         awaiting_link: false,
                         since: Instant::now(),
@@ -1022,6 +1162,8 @@ impl Manager {
                         questions: None,
                         // "Yes, and use auto mode" is the plan dialog's own always.
                         can_always: true,
+                        send: None,
+                        send_text: None,
                         emitted: true,
                         awaiting_link: false,
                         since: Instant::now(),
@@ -1199,7 +1341,13 @@ impl Manager {
         let ids: Vec<PromptId> = lock(&chat.state)
             .prompts
             .iter()
-            .filter(|(_, p)| p.kind != PromptKind::Permission)
+            // A gated send has no TUI dialog to hand over to: only an interrupt ends it
+            // (and the bridge then denies it).
+            .filter(|(_, p)| match p.kind {
+                PromptKind::Permission => false,
+                PromptKind::Send => resolution == Resolution::TurnEnded,
+                PromptKind::Question | PromptKind::Plan => true,
+            })
             .map(|(k, _)| *k)
             .collect();
         let mut any = false;
@@ -1283,6 +1431,9 @@ fn pending_payload_with(id: &str, pid: PromptId, p: &OpenPrompt, input: &Value) 
     if let Some(q) = &p.questions {
         v["questions"] = q.clone();
     }
+    if let Some(card) = &p.send {
+        v["send"] = card.clone();
+    }
     v
 }
 
@@ -1299,6 +1450,8 @@ mod tests {
             tool_use_id: None,
             questions: None,
             can_always: true,
+            send: None,
+            send_text: None,
             emitted: true,
             awaiting_link: true,
             since: Instant::now(),
