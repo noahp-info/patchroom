@@ -44,6 +44,11 @@ export const HINTS = {
     action: { label: 'Open Models settings', tab: 'models' },
     place: 'strip',
   },
+  'mode.start': {
+    text: 'Switch modes from the mode chip, or Shift+Tab in the composer. Pick the mode new sessions start in under Settings > Permissions.',
+    action: { label: 'Starting mode', tab: 'permissions', setting: 'permissions.default' },
+    place: 'strip',
+  },
   'models.newer': {
     text: '{newer} is out, newer than {model} in your bundle. Swap it in?',
     action: { label: 'Models settings', tab: 'models' },

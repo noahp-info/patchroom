@@ -73,7 +73,7 @@ Decided by Noah, 2026-10-29 (D4): on-device Apple Speech. Speech never leaves th
 
 ### 3.3 Status strip
 - Renders the user's existing statusLine output verbatim under the composer.
-- Structured chips from statusLine JSON: model, context %, cost, permission mode (click cycles, same as Shift+Tab), worktree, PR link.
+- Structured chips from statusLine JSON: model, context %, cost, permission mode (always shown, a picker; see 3.3b), worktree, PR link.
 - Plugins can add chips (CI budget, rate limits).
 - **Built-in modules only.** No user script runs. Each module can be reordered (drag), hidden or shown, and set up from its gear (folder name or path, context meter, cost rounding). "Suggest a module…" opens a prefilled GitHub issue form in the browser, on a click only, with no identifiers. A workflow reviews submissions with an agent and opens a PR or explains a refusal; a maintainer merges. See `docs/modules.md`.
 
@@ -85,6 +85,13 @@ Decided by Noah, 2026-10-29 (D4): on-device Apple Speech. Speech never leaves th
 - **Never auto-swap a pinned model.** When the catalog has a newer model in the same family as a fixed entry, the chip shows a one-time hint with Swap and Keep, once per new model. `latest:<family>` entries follow the catalog by themselves.
 - **Labels:** each status-bar module takes a label (text plus emoji). The model chip reads the model's own label, then the Cloud (`☁️ {name}`) or Local (`💻 {name}`) template, then the plain name. Settings > Models > Labels sets each group in one click (Icon and name, or Name only) and keeps a text field for a custom template. A stored Local template still equal to the old `🏠 {name}` default moves to `💻 {name}` on load. Local means the session's `ANTHROPIC_BASE_URL` is on this machine, or the user set the model to Local.
 - **Catalog:** shipped in the app (`ui/src/lib/models/catalog.json`), refreshed by a weekly scheduled CI job that opens a PR, and fetched between builds only when the user opted in (D3).
+
+### 3.3b Permission modes
+- **Cycle:** Claude Code's Shift+Tab order, verified live (2.1.340): default (the TUI's "manual"), accept edits, plan, bypass permissions, auto. Bypass is in the cycle only when the session was launched with `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions` or `--permission-mode bypassPermissions`.
+- **Chip:** always shown; "default" when Claude reports no mode. It opens a picker of Default, Accept edits, Plan, Auto, and Bypass permissions only where the cycle has it. The current mode is marked.
+- **Switch:** only while the session is idle. Shift+Tab one key at a time; each step waits for the mode Claude reports and must match the next mode in the cycle. A mismatch, a key that changes nothing, or a turn starting stops the switch and says where. *Check: `ui/tests/modes.spec.ts`.*
+- **Composer:** Shift+Tab in the composer cycles the mode, as in the terminal, while Claude runs here with no terminal dialog up. Tab still moves focus on. Otherwise Shift+Tab moves focus back as usual.
+- **Starting mode:** Settings > Permissions sets a default with overrides per folder and per section (section wins, then folder, then the default). A new session launches with Claude Code's own `--permission-mode <mode>`; only known mode names reach the command line, and resume keeps the flag. Bypass as a starting mode needs a confirm that explains the risk. *Check: `session_create` carries `--permission-mode`.*
 
 ### 3.4 Notifications and sounds
 - Native macOS notifications for needs-you and turn-complete, per conversation: all, needs-you only, mute.

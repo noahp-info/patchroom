@@ -335,6 +335,16 @@ for (const scheme of SCHEMES) {
           [],
         );
       }
+      // The bypass confirm over Settings > Permissions.
+      await dlg
+        .getByRole('navigation', { name: 'Settings sections' })
+        .getByRole('button', { name: 'Permissions', exact: true })
+        .click();
+      await dlg.getByTestId('pm-default').selectOption('bypassPermissions');
+      await expect(page.getByTestId('pm-bypass-confirm')).toBeVisible();
+      await check('bypass confirm', '.pm-confirm');
+      await page.getByTestId('pm-bypass-cancel').click();
+      await expect(page.getByTestId('pm-bypass-confirm')).toHaveCount(0);
       // Settings search: results, then a chosen row with its flash ring.
       await page.keyboard.press('Meta+f');
       await page.keyboard.type('font');
@@ -408,6 +418,23 @@ for (const scheme of SCHEMES) {
       await check('model picker', '.floating.mpick');
       expect(await ringFindings(page, '.floating.mpick'), where('model picker rings')).toEqual([]);
       await page.keyboard.press('Escape');
+      await expectViewerBack(page, mark);
+      mark = (await viewerLog(page)).length;
+
+      // The permission mode picker, then a switch Claude disagreed with (its error note).
+      await page.getByTestId('mode-chip').click();
+      const modes = page.locator('.floating.mopick');
+      await expect(modes).toBeVisible();
+      mark = await expectViewerStepsAside(page, mark);
+      await check('mode picker', '.floating.mopick');
+      expect(await ringFindings(page, '.floating.mopick'), where('mode picker rings')).toEqual([]);
+      await page.evaluate(() => (window.__PR_MOCK__!.modeCycle = { plan: 'default' }));
+      await modes.getByRole('option', { name: /Auto/ }).click();
+      await expect(page.getByTestId('mopick-switch')).toHaveAttribute('role', 'alert');
+      await check('mode picker error', '.floating.mopick');
+      await check('mode chip error', '.strip');
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => (window.__PR_MOCK__!.modeCycle = 'cycle'));
       await expectViewerBack(page, mark);
       mark = (await viewerLog(page)).length;
 

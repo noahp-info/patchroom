@@ -38,6 +38,7 @@ import { HINTS, type HintDef, type HintId } from '../lib/hints';
 import { SUGGEST_MODULE_URL } from '../lib/statusBar';
 import { adapterOf, modelTook } from '../lib/models/adapters';
 import { activeBundle, launchArgsFor, modelsOf, type BundleScope } from '../lib/models/bundles';
+import { modeLabel, modeOf, modePath, nextMode, startingMode, BYPASS } from '../lib/modes';
 import {
   mergeCatalogs,
   modelName,
@@ -48,6 +49,19 @@ import {
 
 /** How long a `/model` switch gets to show up in the CLI's statusline before it counts as failed. */
 export const MODEL_SWITCH_WAIT_MS = 8000;
+
+/** How long one Shift+Tab gets to show up as a new mode before the switch stops. */
+export const MODE_STEP_WAIT_MS = 3000;
+
+/** A permission mode switch in progress (one Shift+Tab per step) or why it stopped, per DM. */
+export interface ModeSwitch {
+  target: string;
+  state: 'pending' | 'error';
+  /** Steps done and planned, while pending. */
+  step?: number;
+  steps?: number;
+  message?: string;
+}
 
 /** A model switch in progress or the reason it failed, per DM. */
 export interface ModelSwitch {
@@ -159,6 +173,8 @@ export interface AppState {
   catalog: ModelCatalog;
   /** Model switches per DM. */
   modelSwitch: Record<string, ModelSwitch>;
+  /** Permission mode switches per DM. */
+  modeSwitch: Record<string, ModeSwitch>;
   /** Restart Patchroom in progress (the dialog), or null. */
   restart: RestartState | null;
   /** The last app update check, when the user turned it on. */
@@ -316,6 +332,7 @@ export class AppStore {
     hintVars: null,
     catalog: SHIPPED_CATALOG,
     modelSwitch: {},
+    modeSwitch: {},
     restart: null,
     update: null,
     shot: null,
@@ -546,10 +563,103 @@ export class AppStore {
     return p;
   }
 
+  /** One Shift+Tab, as in the terminal (the composer's Shift+Tab). */
   cycleMode(id: string): void {
-    void this.ipc.statuslineCycleMode(id).catch((err: unknown) => {
-      this.set({ error: `Could not change the mode: ${String(err)}` });
-    });
+    void this.ipc
+      .statuslineCycleMode(id)
+      .then(() => this.showHint('mode.start'))
+      .catch((err: unknown) => {
+        this.set({ error: `Could not change the mode: ${String(err)}` });
+      });
+  }
+
+  /** Is bypass in this DM's Shift+Tab cycle? Only when it was launched with a bypass flag. */
+  bypassAllowed(id: string): boolean {
+    const s = this.state.sessions.find((x) => x.id === id);
+    const now = modeOf(this.chats.get(id)?.getSnapshot().statusline?.chips);
+    return !!s?.bypassAllowed || now === BYPASS;
+  }
+
+  private setModeSwitch(id: string, v: ModeSwitch | null): void {
+    const next = { ...this.state.modeSwitch };
+    if (v) next[id] = v;
+    else delete next[id];
+    this.set({ modeSwitch: next });
+  }
+
+  clearModeSwitch(id: string): void {
+    if (this.state.modeSwitch[id]) this.setModeSwitch(id, null);
+  }
+
+  /**
+   * Switch an idle DM to `target`: Shift+Tab one step at a time. Each step must show up as the
+   * mode the cycle predicts before the next key goes out. A miss, a timeout or a turn starting
+   * stops the switch and says where it stopped. Never while busy.
+   */
+  async switchMode(id: string, target: string): Promise<void> {
+    const chat = this.chat(id);
+    const current = () => modeOf(chat.getSnapshot().statusline?.chips);
+    const idle = () => this.state.sessions.find((x) => x.id === id)?.status === 'idle';
+    const fail = (message: string) => this.setModeSwitch(id, { target, state: 'error', message });
+    if (this.state.modeSwitch[id]?.state === 'pending') return;
+    if (!idle()) {
+      fail('Claude is working. Switch modes when it is idle.');
+      return;
+    }
+    const bypass = this.bypassAllowed(id);
+    const path = modePath(current(), target, bypass);
+    if (!path) {
+      fail(`Shift+Tab does not reach ${modeLabel(target)} from ${modeLabel(current())} here.`);
+      return;
+    }
+    if (path.length === 0) {
+      this.clearModeSwitch(id);
+      return;
+    }
+    for (let i = 0; i < path.length; i++) {
+      const before = current();
+      const want = nextMode(before, bypass);
+      this.setModeSwitch(id, { target, state: 'pending', step: i + 1, steps: path.length });
+      if (!idle()) {
+        fail(`Claude started working. Stopped at ${modeLabel(before)}.`);
+        return;
+      }
+      try {
+        await this.ipc.statuslineCycleMode(id);
+      } catch (err) {
+        fail(`Could not change the mode: ${String(err).replace(/^Error: /, '')}`);
+        return;
+      }
+      const got = await new Promise<string | null>((resolve) => {
+        const changed = () => (current() !== before ? current() : null);
+        const off = chat.subscribe(() => {
+          const c = changed();
+          if (c) {
+            off();
+            window.clearTimeout(timer);
+            resolve(c);
+          }
+        });
+        const timer = window.setTimeout(() => {
+          off();
+          resolve(changed());
+        }, MODE_STEP_WAIT_MS);
+      });
+      if (!got) {
+        fail(
+          `Claude did not report a new mode after Shift+Tab. It still reports ${modeLabel(before)}.`,
+        );
+        return;
+      }
+      if (got !== want) {
+        fail(
+          `Expected ${modeLabel(want ?? target)} after Shift+Tab, but Claude reports ${modeLabel(got)}. Stopped there.`,
+        );
+        return;
+      }
+    }
+    this.clearModeSwitch(id);
+    this.showHint('mode.start');
   }
 
   /** PTY bytes seen per DM: a slash command that repaints the terminal moves this. */
@@ -965,10 +1075,13 @@ export class AppStore {
     try {
       // A bundle that applies here launches the session on its default model.
       const args = launchArgsFor(this.state.prefs, this.state.catalog, { sectionId, cwd });
+      // The starting permission mode (Settings > Permissions) through `--permission-mode`.
+      const start = startingMode(this.state.prefs, { sectionId, cwd });
       const { id } = await this.ipc.sessionCreate({
         cwd,
         name: name || folderName(cwd),
         ...(args ? { args } : {}),
+        ...(start ? { permissionMode: start.mode } : {}),
       });
       if (sectionId) await this.ipc.sessionSetSection(id, sectionId);
       if (emoji) await this.ipc.sessionSetEmoji(id, emoji.char, emoji.flavor);

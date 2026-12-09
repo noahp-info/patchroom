@@ -288,6 +288,41 @@
   margin-top: var(--group-gap);
 }
 
+/* The permission mode picker: the model picker's rows, each with a one-line hint. */
+.mopick {
+  width: 300px;
+}
+.mopick__opt {
+  min-height: 44px;
+  padding-block: 6px;
+}
+.mopick__txt {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.mopick__hint {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mopick__opt[data-mode='bypassPermissions'] .mopick__hint {
+  color: var(--err-text);
+}
+.mopick__foot kbd {
+  font-size: 11px;
+}
+.chat .strip .mode[data-state='pending'] {
+  opacity: 0.8;
+}
+.chat .strip .mode[data-state='error'] {
+  outline: 1px solid var(--err);
+  outline-offset: 1px;
+}
+
 /* The one-time question: check for newer models? */
 .mask {
   margin: var(--group-gap) 0 0;

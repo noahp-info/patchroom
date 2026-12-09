@@ -1,13 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ModelCatalog, Prefs, SessionStatus, StatusChips } from '../../ipc';
-import type { ModelSwitch } from '../../state/store';
+import type { ModeSwitch, ModelSwitch } from '../../state/store';
+import { ModeChip } from './ModeChip';
 import { ModelChip } from './ModelChip';
 import { ansiCss, parseAnsi } from '../../lib/ansi';
 import { cwdParts } from '../../lib/cwd';
 import {
   contextPct,
   costText,
-  modeText,
   prLabel,
   availableModules,
   moduleOption,
@@ -27,9 +27,9 @@ export interface StatusStripProps {
   statusline: Statusline | null;
   cwd: string;
   prefs: Prefs | null;
-  onCycleMode(): void;
   status?: SessionStatus;
   modelSwitch?: ModelSwitch;
+  modeSwitch?: ModeSwitch;
   catalog?: ModelCatalog;
 }
 
@@ -48,9 +48,9 @@ export function StatusStrip({
   statusline,
   cwd,
   prefs,
-  onCycleMode,
   status = 'idle',
   modelSwitch,
+  modeSwitch,
 }: StatusStripProps) {
   const labels = prefs?.statusBar?.labels ?? {};
   /** The user's label for a module (text plus emoji), shown in front of its value. */
@@ -142,17 +142,15 @@ export function StatusStrip({
         );
       case 'mode':
         return (
-          <button
+          <ModeChip
             key={id}
-            type="button"
-            className="sc mode"
-            data-chip="mode"
-            onClick={onCycleMode}
-            title="Cycle permission mode (Shift+Tab)"
-          >
-            {lab('mode')}
-            {modeText(chips.mode!)}
-          </button>
+            store={store}
+            sessionId={sessionId}
+            chips={chips}
+            status={status}
+            label={lab('mode')}
+            switching={modeSwitch}
+          />
         );
       case 'worktree':
         return (

@@ -16,7 +16,7 @@ export const MODULES: ModuleDef[] = [
   { id: 'worktree', label: 'Worktree', hint: 'The git worktree' },
   { id: 'context', label: 'Context', hint: 'Context window used' },
   { id: 'cost', label: 'Cost', hint: 'Spend so far' },
-  { id: 'mode', label: 'Mode', hint: 'Permission mode. Click it to cycle.' },
+  { id: 'mode', label: 'Mode', hint: 'Permission mode. Click it to pick one.' },
   { id: 'branch', label: 'Branch', hint: 'The git branch' },
   { id: 'pr', label: 'Pull request', hint: 'The open pull request' },
   { id: 'statusline', label: 'Your statusLine', hint: 'The output of your own statusLine command' },
@@ -135,7 +135,7 @@ export interface StatusFacts {
 
 /**
  * Chip modules whose fact the user's own statusLine already prints. Whole facts only: the model
- * name, the folder name, "64%", "$1.82", the mode words, "#14". A partial overlap is not a
+ * name, the folder name, "64%", "$1.82", "#14". Never the mode: its chip is a control. A partial overlap is not a
  * duplicate, so a statusLine that prints "patchroom" does not hide the "patchroom-test" folder.
  */
 export function duplicateModules(f: StatusFacts): Set<StatusModuleId> {
@@ -156,10 +156,6 @@ export function duplicateModules(f: StatusFacts): Set<StatusModuleId> {
       out.add('cost');
     }
   }
-  if (chips.mode) {
-    const words = modeText(chips.mode);
-    if (hasToken(text, words) || hasToken(text, chips.mode)) out.add('mode');
-  }
   if (chips.prUrl) {
     const n = /\/pull\/(\d+)/.exec(chips.prUrl)?.[1];
     if (text.includes(chips.prUrl.toLowerCase()) || (n && new RegExp(`#${n}(?!\\d)`).test(text))) {
@@ -178,7 +174,9 @@ export function availableModules(f: StatusFacts): Set<StatusModuleId> {
   if (chips.branch) out.add('branch');
   if (contextPct(chips) !== undefined) out.add('context');
   if (chips.cost !== undefined) out.add('cost');
-  if (chips.mode) out.add('mode');
+  // The mode chip is the control that switches modes, so it always shows ("default" when
+  // Claude reports nothing), even when the statusLine prints the mode too.
+  out.add('mode');
   if (chips.prUrl) out.add('pr');
   if (plainStatusText(f.statusText).trim() !== '') out.add('statusline');
   return out;

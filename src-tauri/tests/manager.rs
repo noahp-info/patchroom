@@ -346,6 +346,96 @@ fn dms_persist_and_resume_with_claude_resume() {
 }
 
 #[test]
+fn permission_mode_is_a_launch_flag_kept_on_resume() {
+    let dir = data_dir();
+    let stub_dir = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let cwd_s = cwd.path().to_string_lossy().into_owned();
+    let sink = Sink::new(Duration::ZERO);
+    let mut cfg = ManagerConfig::new(dir.path(), hook_bin());
+    cfg.shell = Some("/bin/sh".into());
+    cfg.claude_program = stub_claude(stub_dir.path()).to_string_lossy().into_owned();
+    let m = Manager::new(cfg, sink.clone()).unwrap();
+
+    // An unknown mode, or a flag smuggled in as one, never reaches the command line.
+    for bad in ["yolo", "--dangerously-skip-permissions", "plan; id"] {
+        assert!(m
+            .create(&CreateRequest {
+                cwd: cwd_s.clone(),
+                permission_mode: Some(bad.into()),
+                ..CreateRequest::default()
+            })
+            .is_err());
+    }
+    // Only claude DMs take one.
+    assert!(m
+        .create(&CreateRequest {
+            cwd: cwd_s.clone(),
+            command: Some("/bin/sh".into()),
+            permission_mode: Some("plan".into()),
+            ..CreateRequest::default()
+        })
+        .is_err());
+    assert!(
+        m.list().unwrap().is_empty(),
+        "a refused create leaves no row"
+    );
+
+    let id = m
+        .create(&CreateRequest {
+            cwd: cwd_s.clone(),
+            args: Some(vec![
+                "--model".into(),
+                "haiku".into(),
+                "--permission-mode".into(),
+                "auto".into(),
+            ]),
+            permission_mode: Some("plan".into()),
+            ..CreateRequest::default()
+        })
+        .unwrap();
+    sink.wait_exit(Duration::from_secs(20));
+    let text = String::from_utf8_lossy(&sink.output()).into_owned();
+    assert!(
+        text.contains("ARG[--permission-mode]") && text.contains("ARG[plan]"),
+        "{text}"
+    );
+    assert!(!text.contains("ARG[auto]"), "the flag is set once: {text}");
+    let row = m.list().unwrap().into_iter().find(|s| s.id == id).unwrap();
+    assert_eq!(row.launch_mode.as_deref(), Some("plan"));
+    assert!(!row.bypass_allowed);
+    m.shutdown();
+
+    // Bypass as the starting mode puts bypass in the cycle, and resume keeps the flag.
+    let sink = Sink::new(Duration::ZERO);
+    let mut cfg = ManagerConfig::new(dir.path(), hook_bin());
+    cfg.shell = Some("/bin/sh".into());
+    cfg.claude_program = stub_claude(stub_dir.path()).to_string_lossy().into_owned();
+    let m = Manager::new(cfg, sink.clone()).unwrap();
+    let id = m
+        .create(&CreateRequest {
+            cwd: cwd_s.clone(),
+            permission_mode: Some("bypassPermissions".into()),
+            ..CreateRequest::default()
+        })
+        .unwrap();
+    sink.wait_exit(Duration::from_secs(20));
+    let row = m.list().unwrap().into_iter().find(|s| s.id == id).unwrap();
+    assert!(row.bypass_allowed);
+    m.resume(&id, None, None).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    wait_for("resume output", Duration::from_secs(20), || {
+        String::from_utf8_lossy(&sink.output()).contains("ARG[--resume]")
+    });
+    let text = String::from_utf8_lossy(&sink.output()).into_owned();
+    assert!(
+        text.matches("ARG[bypassPermissions]").count() >= 2,
+        "resume keeps the starting mode: {text}"
+    );
+    m.shutdown();
+}
+
+#[test]
 fn write_resize_and_kill_roundtrip() {
     let dir = data_dir();
     let sink = Sink::new(Duration::ZERO);
