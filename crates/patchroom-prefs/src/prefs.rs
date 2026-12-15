@@ -1208,6 +1208,27 @@ mod tests {
             .patched(&json!({"chat": {"autoScroll": true, "upHistory": false}}))
             .unwrap();
         assert!(!off.chat.up_history && !off.chat.carry_draft);
+        assert_eq!(
+            p.chat.after_send,
+            crate::models::AfterSend::Latest,
+            "sending jumps to the latest message by default"
+        );
+        assert_eq!(
+            off.chat.after_send,
+            crate::models::AfterSend::Latest,
+            "a stored chat group without afterSend keeps the default"
+        );
+        let stay = Prefs::default()
+            .patched(&json!({"chat": {"autoScroll": true, "afterSend": "stay"}}))
+            .unwrap();
+        assert_eq!(stay.chat.after_send, crate::models::AfterSend::Stay);
+        assert_eq!(
+            Prefs::from_stored(&serde_json::to_string(&stay).unwrap()),
+            stay
+        );
+        assert!(Prefs::default()
+            .patched(&json!({"chat": {"afterSend": "bottom"}}))
+            .is_err());
         assert_eq!(p.emoji.chat, crate::models::Flavor::Apple);
         let p = Prefs::default()
             .patched(&json!({
