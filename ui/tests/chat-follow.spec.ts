@@ -287,6 +287,21 @@ test.describe('send jump: first-time hint', () => {
     await expect(hint(page)).toHaveCount(0);
   });
 
+  test('waits for another hint to leave, then shows', async ({ page }) => {
+    await openChat(page);
+    await seenHints(page, ['scroll.paused']);
+    await page.evaluate(() => window.__PR_STORE__!.showHint('links.browser'));
+    await expect(page.locator('[data-hint="links.browser"]')).toBeVisible();
+    await wheelUp(page);
+    await expect(pill(page)).toHaveAttribute('data-state', 'paused');
+    await send(page, 'jump while another hint is up');
+    await expect(pill(page)).toHaveAttribute('data-state', 'on');
+    await page.waitForTimeout(200);
+    await expect(hint(page)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Dismiss hint' }).click();
+    await expect(hint(page)).toBeVisible();
+  });
+
   test('never shows when sending did not move the view', async ({ page }) => {
     await openChat(page);
     await expect.poll(() => gap(page)).toBeLessThanOrEqual(2);
