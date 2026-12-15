@@ -343,8 +343,10 @@ A message sent while Claude is busy shows at once at the bottom of the log, mute
 ### Auto-scroll
 
 - Every scrolling log (each chat and each thread) follows new rows until the person scrolls up. A small indicator sits in flow under the log, at the right end of the jump row: "Auto-scroll on" with a filled dot, or "Paused" with a hollow one.
-- Scrolling up pauses. Jump to latest, scrolling back to the bottom, or the indicator itself turns it on again. A pause from the indicator holds at the bottom until the person scrolls.
-- The first pause shows a hint once scrolling settles. Settings > Themes > Chat can make every log open paused.
+- Only the person pauses it: a wheel, trackpad or touch scroll up, PageUp, Home or Up in the log, a scrollbar drag, keyboard focus moving to an earlier row, the indicator, or a search or Activity jump. Content that grows, rows that remeasure, a resized window and older history loading never pause it. The scroll position alone never pauses it.
+- Jump to latest, scrolling back to the bottom, or the indicator itself turns it on again. A pause from the indicator holds at the bottom until the person scrolls.
+- Sending from the chat composer jumps to the latest and turns it back on. Settings > Themes > After I send a message offers "Jump to latest" (default) or "Stay where I am". A window on an old page loads the newest page first.
+- The first pause shows a hint once scrolling settles. The first send that moved the view shows a hint that opens the send setting; it replaces the pause hint. Settings > Themes > Chat can make every log open paused.
 
 ### Emoji flavors
 

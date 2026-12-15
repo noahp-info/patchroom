@@ -387,6 +387,47 @@ export function ChatView({
     pauseTimer.current = window.setTimeout(settle, 900);
   }, [store]);
   useEffect(() => () => window.clearTimeout(pauseTimer.current), []);
+  // Settings: After I send a message. "Jump to latest" bumps `latest`; the log jumps and says
+  // whether the view moved. The first jump that moved it offers the setting once.
+  const [latest, setLatest] = useState(0);
+  const [sendHintWaits, setSendHintWaits] = useState(false);
+  const onSend = useCallback(
+    async (text: string) => {
+      const r = await store.sendText(id, text);
+      const after = store.getSnapshot().prefs?.chat?.afterSend ?? 'latest';
+      if ((r === 'sent' || r === 'queued') && after === 'latest') setLatest((n) => n + 1);
+      return r;
+    },
+    [store, id],
+  );
+  const onLatest = useCallback(
+    (moved: boolean) => {
+      if (!moved) return;
+      window.clearTimeout(pauseTimer.current);
+      const s = store.getSnapshot();
+      if (s.prefs?.hints?.seen?.includes('send.jump')) return;
+      // "Auto-scroll paused" is no longer true once the send jumped: this hint takes its place.
+      if (s.hint === 'scroll.paused') store.dismissHint();
+      if (!store.showHint('send.jump')) setSendHintWaits(true);
+    },
+    [store],
+  );
+  // Another hint holds the one slot: show it when the slot frees. Subscribed only while waiting,
+  // so the log's scroll path stays off the app store.
+  useEffect(() => {
+    if (!visible || !sendHintWaits) return;
+    const tryShow = () => {
+      if (store.getSnapshot().hint !== null) return;
+      setSendHintWaits(false);
+      store.showHint('send.jump');
+    };
+    const off = store.subscribe(tryShow);
+    const t = window.setTimeout(tryShow, 0);
+    return () => {
+      off();
+      window.clearTimeout(t);
+    };
+  }, [store, visible, sendHintWaits]);
   // The first send card ever: say where to make sends skip the card (Settings > Labs).
   // Another hint may hold the one slot: try again when it frees. Subscribed to the app store
   // only while a send card waits, so the log's scroll path stays off it.
@@ -489,6 +530,8 @@ export function ChatView({
             onJumpLatest={() => model.reload()}
             autoScroll={prefs?.chat?.autoScroll ?? true}
             onPause={onPause}
+            latest={latest}
+            onLatest={onLatest}
             empty={
               <div className="logempty" data-testid="chat-empty">
                 {snap.loaded ? (
@@ -540,7 +583,7 @@ export function ChatView({
             onOpenTerminal={() =>
               store.openFallback(id, 'Answer it here. Esc or \u2318J returns to chat.')
             }
-            onSend={(t) => store.sendText(id, t)}
+            onSend={onSend}
             onCycleMode={live ? () => store.cycleMode(id) : undefined}
             onStop={() => store.stopTurn(id)}
             onPasteImage={(f) => store.pasteImage(id, f)}

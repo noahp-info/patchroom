@@ -216,6 +216,37 @@ export function ThemesSection() {
         </p>
       </fieldset>
 
+      <fieldset className="pf-group" data-testid="chat-after-send" data-setting="themes.aftersend">
+        <legend>After I send a message</legend>
+        <div className="pf-seg" role="radiogroup" aria-label="After I send a message">
+          {(
+            [
+              ['latest', 'Jump to latest'],
+              ['stay', 'Stay where I am'],
+            ] as const
+          ).map(([id, label]) => (
+            <label key={id} className="pf-seg__opt">
+              <input
+                type="radio"
+                name={`${uid}-aftersend`}
+                value={id}
+                checked={(prefs.chat?.afterSend ?? 'latest') === id}
+                onChange={() =>
+                  void store.update({
+                    chat: { autoScroll: true, ...prefs.chat, afterSend: id },
+                  })
+                }
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+        <p className="pf-hint">
+          Jump to latest shows your message and turns auto-scroll back on, even if you had scrolled
+          up. Stay where I am keeps your place.
+        </p>
+      </fieldset>
+
       <fieldset className="pf-group" data-testid="chat-up-history" data-setting="themes.uphistory">
         <legend>Composer</legend>
         <label className="chk">

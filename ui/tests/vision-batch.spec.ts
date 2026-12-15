@@ -95,11 +95,20 @@ for (const scheme of SCHEMES) {
       await shot('model-picker');
       await page.keyboard.press('Escape');
 
-      await page.getByTestId('chat-log').evaluate((el) => (el.scrollTop = 0));
+      await page.getByTestId('chat-log').evaluate((el) => {
+        // A wheel first: only input pauses auto-scroll.
+        el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+        el.scrollTop = 0;
+      });
       await expect(page.getByTestId('autoscroll')).toHaveAttribute('data-state', 'paused');
       await expect(page.locator('[data-hint="scroll.paused"]')).toBeVisible();
       await shot('chat-paused');
-      await page.getByTestId('jump-latest').click();
+      // A send while paused jumps to the latest and offers the setting once.
+      await page.getByTestId('composer-input').fill('Back to the bottom');
+      await page.getByTestId('composer-input').press('Enter');
+      await expect(page.locator('[data-hint="send.jump"]')).toBeVisible();
+      await shot('send-jump-hint');
+      await page.getByRole('button', { name: 'Dismiss hint' }).click();
 
       await page.locator('.side [data-dm]').first().click({ button: 'right' });
       await page.getByRole('menuitem', { name: 'Rename...' }).click();
