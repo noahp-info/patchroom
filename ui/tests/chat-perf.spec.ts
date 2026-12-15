@@ -73,6 +73,8 @@ test.describe('virtualized log', () => {
           const deltas: number[] = [];
           let last = performance.now();
           const t0 = last;
+          // A wheel up first, as a person scrolls: only input pauses auto-scroll.
+          el.dispatchEvent(new WheelEvent('wheel', { deltaY: -90, bubbles: true }));
           const step = (now: number) => {
             deltas.push(now - last);
             last = now;

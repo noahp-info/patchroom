@@ -69,6 +69,17 @@ pub struct EmojiPrefs {
     pub chat: Flavor,
 }
 
+/// What the chat log does when the person sends from the chat composer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AfterSend {
+    /// Scroll to the newest message and follow new ones again.
+    #[default]
+    Latest,
+    /// Leave the view where it is (a paused log stays paused).
+    Stay,
+}
+
 /// Chat view preferences.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -81,6 +92,8 @@ pub struct ChatPrefs {
     /// Up in an empty composer (or on its first line) brings back sent messages, as Claude
     /// Code's prompt does. On by default.
     pub up_history: bool,
+    /// Sending from the chat composer jumps to the latest message (default) or stays put.
+    pub after_send: AfterSend,
 }
 
 impl Default for ChatPrefs {
@@ -89,6 +102,7 @@ impl Default for ChatPrefs {
             auto_scroll: true,
             carry_draft: false,
             up_history: true,
+            after_send: AfterSend::Latest,
         }
     }
 }

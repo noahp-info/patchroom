@@ -109,7 +109,11 @@ test.describe('chat view', () => {
     // Each tool state shows through the line's data-state, so it is visible in the DOM.
     const log = page.getByTestId('chat-log');
     const found = new Set<string>();
-    await log.evaluate((el) => (el.scrollTop = 0));
+    await log.evaluate((el) => {
+      // A wheel first: only input pauses auto-scroll.
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      el.scrollTop = 0;
+    });
     for (let i = 0; i < 40; i++) {
       for (const st of await page
         .locator('[data-testid="tool"]')
@@ -133,7 +137,11 @@ test.describe('chat view', () => {
     await openChat(page);
     const md = page.locator('.msg[data-key="s-asst-1"] .md');
     await md.scrollIntoViewIfNeeded().catch(() => undefined);
-    await page.getByTestId('chat-log').evaluate((el) => (el.scrollTop = 300));
+    await page.getByTestId('chat-log').evaluate((el) => {
+      // A wheel first: only input pauses auto-scroll.
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      el.scrollTop = 300;
+    });
     await expect(md).toBeVisible();
     await expect(md.locator('strong').first()).toHaveText('bridge');
     await expect(md.locator('h3')).toHaveText('What changed');
@@ -190,7 +198,11 @@ test.describe('chat view', () => {
   test('a tool call is one line that expands to input and result', async ({ page }) => {
     await openChat(page);
     const log = page.getByTestId('chat-log');
-    await log.evaluate((el) => (el.scrollTop = 1100));
+    await log.evaluate((el) => {
+      // A wheel first: only input pauses auto-scroll.
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      el.scrollTop = 1100;
+    });
     const bash = page.locator('.msg[data-key="s-tool-bash"]');
     await expect(bash).toBeVisible();
     const line = bash.locator('button.tool');
@@ -211,7 +223,11 @@ test.describe('chat view', () => {
   test('Edit and Write show an inline diff with counts', async ({ page }) => {
     await openChat(page);
     const log = page.getByTestId('chat-log');
-    await log.evaluate((el) => (el.scrollTop = 800));
+    await log.evaluate((el) => {
+      // A wheel first: only input pauses auto-scroll.
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      el.scrollTop = 800;
+    });
     const edit = page.locator('.msg[data-key="s-tool-edit"]');
     await expect(edit).toBeVisible();
     await expect(edit.locator('.tdiff')).toContainText('+3');
@@ -232,7 +248,11 @@ test.describe('chat view', () => {
   test('thinking is collapsed until opened', async ({ page }) => {
     await openChat(page);
     const row = page.locator('.msg[data-key="s-think-1"]');
-    await page.getByTestId('chat-log').evaluate((el) => (el.scrollTop = 150));
+    await page.getByTestId('chat-log').evaluate((el) => {
+      // A wheel first: only input pauses auto-scroll.
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      el.scrollTop = 150;
+    });
     await expect(row).toBeVisible();
     await expect(row.locator('.think-text')).toHaveCount(0);
     const btn = row.getByRole('button', { name: 'Thinking' });
@@ -246,7 +266,11 @@ test.describe('chat view', () => {
   }) => {
     const errs = watchErrors(page);
     const id = await openChat(page);
-    await page.getByTestId('chat-log').evaluate((el) => (el.scrollTop = 1800));
+    await page.getByTestId('chat-log').evaluate((el) => {
+      // A wheel first: only input pauses auto-scroll.
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      el.scrollTop = 1800;
+    });
     const sub = page.getByTestId('subagent');
     await expect(sub).toContainText('Subagent: race-check');
     await expect(sub).toContainText('Explore');
@@ -279,7 +303,11 @@ test.describe('chat view', () => {
 
   test('a fallback row offers View in terminal and opens the terminal', async ({ page }) => {
     await openChat(page);
-    await page.getByTestId('chat-log').evaluate((el) => (el.scrollTop = 2400));
+    await page.getByTestId('chat-log').evaluate((el) => {
+      // A wheel first: only input pauses auto-scroll.
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      el.scrollTop = 2400;
+    });
     const fb = page.locator('.msg[data-kind="fallback"]');
     await expect(fb).toContainText('worktree-state');
     await fb.getByRole('button', { name: 'View in terminal' }).click();
@@ -300,7 +328,11 @@ test.describe('chat view', () => {
 
   test('user messages show pasted images fetched on demand', async ({ page }) => {
     await openChat(page);
-    await page.getByTestId('chat-log').evaluate((el) => (el.scrollTop = 0));
+    await page.getByTestId('chat-log').evaluate((el) => {
+      // A wheel first: only input pauses auto-scroll.
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      el.scrollTop = 0;
+    });
     const img = page.locator('.msg[data-key="s-user-1"] img.chatimg');
     await expect(img).toBeVisible();
     // The item carries only a ref; the bytes came from chat_image.
@@ -316,7 +348,11 @@ test.describe('chat view', () => {
     await openChat(page);
     const seen = await sweepLog(page);
     expect(seen.keys.length).toBeGreaterThan(10);
-    await page.getByTestId('chat-log').evaluate((el) => (el.scrollTop = 800));
+    await page.getByTestId('chat-log').evaluate((el) => {
+      // A wheel first: only input pauses auto-scroll.
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      el.scrollTop = 800;
+    });
     // Read, Edit, Write follow each other with no repeated "Claude" header between them.
     const edit = page.locator('.msg[data-key="s-tool-edit"]');
     await expect(edit).toBeVisible();

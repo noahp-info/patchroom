@@ -97,6 +97,28 @@ export interface ChatLogProps {
   autoScroll?: boolean;
   /** The user paused auto-scroll by scrolling up (not by the toggle). For the first-time hint. */
   onPause?(): void;
+  /**
+   * Bump to scroll to the latest and follow again (a send from the composer, Settings: After I
+   * send a message). `onLatest` then says whether the view moved: it was paused, scrolled up or
+   * on an old page.
+   */
+  latest?: number;
+  onLatest?(moved: boolean): void;
+}
+
+/** Keys that scroll the log up. They pause following when the log itself has focus. */
+const UP_KEYS = new Set(['PageUp', 'Home', 'ArrowUp']);
+const DOWN_KEYS = new Set(['PageDown', 'End', 'ArrowDown']);
+
+/** Whether the wheel event would scroll something inside the log rather than the log. */
+function innerScrollsUp(target: EventTarget | null, log: HTMLElement): boolean {
+  for (let n = target as HTMLElement | null; n && n !== log; n = n.parentElement) {
+    if (n.scrollTop > 0 && n.scrollHeight > n.clientHeight + 1) {
+      const oy = getComputedStyle(n).overflowY;
+      if (oy === 'auto' || oy === 'scroll') return true;
+    }
+  }
+  return false;
 }
 
 function lowerBound(offs: Float64Array, n: number, target: number): number {
@@ -194,9 +216,11 @@ export function ChatLog(props: ChatLogProps) {
   });
   const [atBottom, setAtBottom] = useState(initial.atBottom);
   /**
-   * Auto-scroll: follow new rows. Scrolling up pauses it; Jump to latest, the toggle, or
-   * scrolling back to the bottom turns it on again. A pause from the toggle holds even at the
-   * bottom until the user scrolls.
+   * Auto-scroll: follow new rows. Only the person pauses it: a wheel or key up, a touch or
+   * scrollbar drag that moves up, the toggle, or a search or Activity jump. Content that grows,
+   * rows that remeasure and a viewport that resizes never do. Jump to latest, the toggle, a send
+   * (Settings) or scrolling back to the bottom turns it on again. A pause from the toggle holds
+   * even at the bottom until the user scrolls.
    */
   const [follow, setFollow] = useState(initial.atBottom && props.autoScroll !== false);
   const manual = useRef(false);
@@ -211,10 +235,18 @@ export function ChatLog(props: ChatLogProps) {
   /** The scrollTop at which `anchor` was recorded. The anchor is only trusted while it matches. */
   const anchorAt = useRef(0);
   const restored = useRef(false);
-  /** scrollTop after the last layout pass, to tell a user scroll from content growth. */
-  const lastTop = useRef(0);
-  /** scrollHeight after the last layout pass: a log that got shorter clamps scrollTop by itself. */
-  const lastHeight = useRef(0);
+  /**
+   * The person is moving the view without a wheel or a key: a touch or a scrollbar drag is under
+   * way, or focus just moved to a row. A scroll away from the bottom meanwhile is theirs. The
+   * position alone never says so: a clamp from a viewport that grew and shrank again in one
+   * frame lands above the bottom with no input at all.
+   */
+  const userScroll = useRef(false);
+  /**
+   * Paused by a wheel or a key. A wheel scroll animates over a few frames, so the view is still
+   * near the bottom right after the pause: the bottom resumes only once the view has left it.
+   */
+  const userHold = useRef(false);
 
   const offs = useMemo(() => {
     const o = new Float64Array(rows.length + 1);
@@ -248,6 +280,10 @@ export function ChatLog(props: ChatLogProps) {
 
   /** Whether to follow, given that the view is (or is not) at the bottom at `st`. */
   const resolveFollow = useCallback((near: boolean, st: number): boolean => {
+    if (userHold.current) {
+      if (!near) userHold.current = false;
+      return false;
+    }
     if (manual.current) {
       if (Math.abs(st - pausedTop.current) > 2) movedSincePause.current = true;
       if (!near || !movedSincePause.current) return false;
@@ -260,9 +296,17 @@ export function ChatLog(props: ChatLogProps) {
     const el = scroller.current;
     if (!el) return;
     const o = offsRef.current;
-    const st = el.scrollTop;
-    const near = el.scrollHeight - st - el.clientHeight <= NEAR_BOTTOM;
-    stick.current = resolveFollow(near, st);
+    let st = el.scrollTop;
+    let near = el.scrollHeight - st - el.clientHeight <= NEAR_BOTTOM;
+    // Being away from the bottom never pauses by itself: the input handlers decide that. The
+    // bottom resumes (unless the toggle holds the pause).
+    if (near || manual.current || userHold.current) stick.current = resolveFollow(near, st);
+    if (stick.current && el.scrollHeight - st - el.clientHeight > 1) {
+      // Content grew under a pinned view since the last pin: pin again.
+      el.scrollTop = el.scrollHeight;
+      st = el.scrollTop;
+      near = true;
+    }
     setAtBottom((prev) => (prev === near ? prev : near));
     const on = stick.current;
     if (followShown.current && !on && !manual.current) onPauseRef.current?.();
@@ -284,23 +328,93 @@ export function ChatLog(props: ChatLogProps) {
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const onScroll = () => {
-      // Anchor and stick state update at once; the render waits for the next frame.
-      const o = offsRef.current;
-      const st = el.scrollTop;
-      stick.current = resolveFollow(el.scrollHeight - st - el.clientHeight <= NEAR_BOTTOM, st);
-      const a = pickAnchor(rowsRef.current, o, st);
-      if (a) {
-        anchor.current = a;
-        anchorAt.current = st;
-      }
+    const later = () => {
       if (raf.current) return;
       raf.current = requestAnimationFrame(() => {
         raf.current = 0;
         sync();
       });
     };
+    /** The person scrolled up: stop following. The indicator updates next frame. */
+    const userPause = () => {
+      // A passive wheel may have scrolled already, so test whether the log can scroll at all.
+      if (!stick.current || el.scrollHeight <= el.clientHeight + 1) return;
+      stick.current = false;
+      userHold.current = true;
+      later();
+    };
+    /** Down at the very bottom scrolls nowhere, so no scroll event can resume: resume here. */
+    const userDown = () => {
+      if (!userHold.current || el.scrollHeight - el.scrollTop - el.clientHeight > 1) return;
+      userHold.current = false;
+      later();
+    };
+    const onScroll = () => {
+      // Anchor and stick state update at once; the render waits for the next frame.
+      const o = offsRef.current;
+      let st = el.scrollTop;
+      const near = el.scrollHeight - st - el.clientHeight <= NEAR_BOTTOM;
+      if (near || manual.current || userHold.current) stick.current = resolveFollow(near, st);
+      else if (stick.current) {
+        if (userScroll.current) {
+          // A touch, a scrollbar drag or a focused row took the view up: the person scrolled.
+          stick.current = false;
+        } else {
+          // Content grew, a row remeasured or the viewport resized since the last pin, before
+          // this event landed: still following.
+          el.scrollTop = el.scrollHeight;
+          st = el.scrollTop;
+        }
+      }
+      const a = pickAnchor(rowsRef.current, o, st);
+      if (a) {
+        anchor.current = a;
+        anchorAt.current = st;
+      }
+      later();
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
+      if (e.deltaY < 0 && !innerScrollsUp(e.target, el)) userPause();
+      else if (e.deltaY > 0) userDown();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (UP_KEYS.has(e.key) || (e.key === ' ' && e.shiftKey)) userPause();
+      else if (DOWN_KEYS.has(e.key) || e.key === ' ') userDown();
+    };
+    const onTouch = () => {
+      userScroll.current = true;
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      // Rows and the sizer cover the whole width: only the scrollbar hits the scroller itself.
+      if (e.target === el) userScroll.current = true;
+    };
+    const onPointerUp = () => {
+      userScroll.current = false;
+    };
+    // Keyboard focus (Tab, VoiceOver) moving to a row scrolls it into view: that is the person.
+    let focusTimer = 0;
+    const onFocusIn = (e: FocusEvent) => {
+      // A click focuses too, but only keyboard focus is `:focus-visible`.
+      const t = e.target as HTMLElement;
+      if (t === el || !t.matches(':focus-visible')) return;
+      userScroll.current = true;
+      window.clearTimeout(focusTimer);
+      focusTimer = window.setTimeout(() => {
+        userScroll.current = false;
+      }, 300);
+    };
     el.addEventListener('scroll', onScroll, { passive: true });
+    el.addEventListener('wheel', onWheel, { passive: true });
+    el.addEventListener('keydown', onKey);
+    el.addEventListener('touchstart', onTouch, { passive: true });
+    el.addEventListener('pointerdown', onPointerDown);
+    el.addEventListener('focusin', onFocusIn);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('touchend', onPointerUp);
+    window.addEventListener('touchcancel', onPointerUp);
     // The viewport changed size (the status strip grew, the composer wrapped, the window
     // resized). A view that was pinned to the bottom stays pinned: re-pin before measuring, or
     // the smaller viewport would read as "scrolled up" and stop following new rows.
@@ -311,6 +425,15 @@ export function ChatLog(props: ChatLogProps) {
     ro.observe(el);
     return () => {
       el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('keydown', onKey);
+      el.removeEventListener('touchstart', onTouch);
+      el.removeEventListener('pointerdown', onPointerDown);
+      el.removeEventListener('focusin', onFocusIn);
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('touchend', onPointerUp);
+      window.removeEventListener('touchcancel', onPointerUp);
       ro.disconnect();
       if (raf.current) cancelAnimationFrame(raf.current);
       raf.current = 0;
@@ -388,13 +511,12 @@ export function ChatLog(props: ChatLogProps) {
       if (props.autoScroll === false) {
         // Settings: logs start paused. The view opens at the bottom and stays put.
         manual.current = true;
+        userHold.current = false;
         movedSincePause.current = false;
         pausedTop.current = el.scrollTop;
         stick.current = false;
         followShown.current = false;
       }
-      lastTop.current = el.scrollTop;
-      lastHeight.current = el.scrollHeight;
       sync();
       return;
     }
@@ -402,20 +524,16 @@ export function ChatLog(props: ChatLogProps) {
     // Compare against where this component left the view, and where the anchor was taken.
     const maxTop = el.scrollHeight - el.clientHeight;
     if (stick.current) {
-      // A log that got shorter makes the browser clamp scrollTop. That is not the user scrolling.
-      const shrank = el.scrollHeight < lastHeight.current - 1;
-      if (!shrank && el.scrollTop < Math.min(lastTop.current, maxTop) - 2) {
-        // The user scrolled up before the event landed: stop following the bottom.
-        stick.current = false;
-        sync();
-      } else if (el.scrollHeight - el.scrollTop - el.clientHeight > 1) {
+      // Growth, remeasurement, a resize or older rows: pin again. A touch or scrollbar drag
+      // under way keeps the view where the person has it; its scroll event pauses.
+      if (!userScroll.current && el.scrollHeight - el.scrollTop - el.clientHeight > 1) {
         el.scrollTop = el.scrollHeight;
         sync();
       }
     } else if (anchor.current) {
       if (Math.abs(el.scrollTop - anchorAt.current) > 2) {
         // Moved without an event yet: take the anchor where the view is now.
-        stick.current = maxTop - el.scrollTop <= NEAR_BOTTOM;
+        stick.current = resolveFollow(maxTop - el.scrollTop <= NEAR_BOTTOM, el.scrollTop);
         sync();
       } else {
         const idx = rows.findIndex((r) => r.key === anchor.current!.key);
@@ -428,8 +546,6 @@ export function ChatLog(props: ChatLogProps) {
         }
       }
     }
-    lastTop.current = el.scrollTop;
-    lastHeight.current = el.scrollHeight;
   });
 
   // A short log with more history above: fetch until the viewport is full.
@@ -487,13 +603,18 @@ export function ChatLog(props: ChatLogProps) {
   }, [focus, rows, onFocusDone]);
   useEffect(() => () => cancelAnimationFrame(focusRaf.current), []);
 
+  /** Go to the newest row and follow again. An old page reloads the newest one first. */
+  const jumpRef = useRef<() => void>(() => undefined);
+  const detachedRef = useRef(props.detached);
   const jump = () => {
     const el = scroller.current;
     if (!el) return;
     manual.current = false;
+    userHold.current = false;
     stick.current = true;
-    if (props.onJumpLatest) {
+    if (props.detached && props.onJumpLatest) {
       void Promise.resolve(props.onJumpLatest()).then(() => {
+        manual.current = false;
         stick.current = true;
         el.scrollTop = el.scrollHeight;
         sync();
@@ -503,6 +624,26 @@ export function ChatLog(props: ChatLogProps) {
     el.scrollTop = el.scrollHeight;
     sync();
   };
+  useLayoutEffect(() => {
+    jumpRef.current = jump;
+    detachedRef.current = props.detached;
+  });
+
+  // A send asked for the latest (Settings: After I send a message).
+  const { latest, onLatest } = props;
+  const latestSeen = useRef(latest);
+  useEffect(() => {
+    if (latest === latestSeen.current) return;
+    latestSeen.current = latest;
+    const el = scroller.current;
+    if (!el) return;
+    const moved =
+      !!detachedRef.current ||
+      !stick.current ||
+      el.scrollHeight - el.scrollTop - el.clientHeight > NEAR_BOTTOM;
+    jumpRef.current();
+    onLatest?.(moved);
+  }, [latest, onLatest]);
 
   /** The indicator is a toggle: on pauses where the view is, paused jumps to the latest. */
   const toggleFollow = () => {
@@ -513,6 +654,7 @@ export function ChatLog(props: ChatLogProps) {
       return;
     }
     manual.current = true;
+    userHold.current = false;
     movedSincePause.current = false;
     pausedTop.current = el.scrollTop;
     stick.current = false;

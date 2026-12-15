@@ -174,8 +174,9 @@ for (const scheme of SCHEMES) {
       await check('dictation unavailable notice');
       await page.getByTestId('dictation-dismiss').click();
 
-      // The composer history hint above the strip, and the sound-hooks hint with its copy line.
-      for (const h of ['composer.history', 'sounds.hooks'] as const) {
+      // The composer history hint above the strip, the sound-hooks hint with its copy line, and
+      // the send-jump hint above the log's bottom edge.
+      for (const h of ['composer.history', 'sounds.hooks', 'send.jump'] as const) {
         await page.evaluate((x) => window.__PR_STORE__!.showHint(x), h);
         await expect(page.locator(`[data-hint="${h}"]`)).toBeVisible();
         await check(`${h} hint`);
@@ -311,7 +312,10 @@ for (const scheme of SCHEMES) {
       await check('send card sent by a rule');
       await page.evaluate((x) => window.__PR_MOCK__!.resolvePrompt(x, 'qa-send', 'interrupt'), sid);
       // The tall cards push the named rows out of the log's window: go back to the top.
-      await page.getByTestId('chat-log').evaluate((el) => el.scrollTo({ top: 0 }));
+      await page.getByTestId('chat-log').evaluate((el) => {
+        el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+        el.scrollTo({ top: 0 });
+      });
       await expect(page.locator('.msg.head[data-key]').first()).toBeAttached();
 
       // A chat draft and the switch to the terminal: first the one-time hint (carry off), then

@@ -180,7 +180,11 @@ for (const scheme of SCHEMES) {
       }
 
       // The log, top to bottom: no row runs past the bounds, no leaf text is cut silently.
-      await log.evaluate((el) => (el.scrollTop = 0));
+      await log.evaluate((el) => {
+        // A wheel first: only input pauses auto-scroll.
+        el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+        el.scrollTop = 0;
+      });
       for (let i = 0; i < 60; i++) {
         await page.waitForTimeout(40);
         expect(

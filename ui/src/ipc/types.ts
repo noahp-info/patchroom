@@ -67,6 +67,9 @@ export interface SessionInfo {
 /** How an emoji is drawn: the system's Apple Color Emoji or the bundled Noto Color Emoji. */
 export type EmojiFlavor = 'apple' | 'noto';
 
+/** What the chat log does after a send from the chat composer (Settings > Themes > Chat). */
+export type AfterSend = 'latest' | 'stay';
+
 /** An emoji someone chose for a name: the character and how it is drawn. */
 export interface EmojiChoice {
   char: string;
@@ -798,7 +801,13 @@ export interface Prefs {
    * Chat view. Absent: logs follow new messages, and the draft stays in chat on a switch to the
    * terminal (`carryDraft` on: it is typed into claude's input, unsent).
    */
-  chat?: { autoScroll: boolean; carryDraft?: boolean; upHistory?: boolean };
+  chat?: {
+    autoScroll: boolean;
+    carryDraft?: boolean;
+    upHistory?: boolean;
+    /** Sending from the chat composer: jump to the latest message, or stay put. Absent: latest. */
+    afterSend?: AfterSend;
+  };
   /** Fonts per area, and the chat font per section or session. Absent: base defaults. */
   fonts?: FontPrefs;
   /** On-device dictation in the composer. Absent: on, system language, Cmd+Shift+D, 8s. */

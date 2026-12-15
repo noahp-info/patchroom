@@ -3,6 +3,7 @@ import type { DictationLocales, MessagingPrefs, MessagingScan } from '../../ipc/
 import { MOCK_SEND_DEFAULTS } from '../../ipc/sendDefaults.ts';
 import { DEFAULT_BASE, getBase } from '../../theme/bases.ts';
 import type {
+  AfterSend,
   EmojiFlavor,
   HistoryGroup,
   ModelCatalog,
@@ -162,7 +163,13 @@ export interface Prefs {
   /** How emoji in chat are drawn. */
   emoji?: { chat: EmojiFlavor };
   /** Chat view: logs follow new messages. */
-  chat?: { autoScroll: boolean; carryDraft?: boolean; upHistory?: boolean };
+  chat?: {
+    autoScroll: boolean;
+    carryDraft?: boolean;
+    upHistory?: boolean;
+    /** Sending from the chat composer: jump to the latest message, or stay put. Absent: latest. */
+    afterSend?: AfterSend;
+  };
   /** Fonts per area, and the chat font per section or session (Settings > Themes > Fonts). */
   fonts?: FontPrefs;
   /** On-device dictation (Settings > Dictation). */

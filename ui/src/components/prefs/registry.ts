@@ -65,6 +65,13 @@ export const SETTINGS: readonly SettingEntry[] = [
     keywords: ['chat', 'scroll', 'follow', 'paused'],
   },
   {
+    id: 'themes.aftersend',
+    section: 'themes',
+    label: 'After I send a message',
+    description: 'Jump to the latest message when you send, or stay where you are.',
+    keywords: ['send', 'sent', 'scroll', 'jump', 'latest', 'bottom', 'stay', 'auto-scroll'],
+  },
+  {
     id: 'themes.uphistory',
     section: 'themes',
     label: 'Up arrow brings back sent messages',

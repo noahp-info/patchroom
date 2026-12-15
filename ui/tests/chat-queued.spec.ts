@@ -115,6 +115,10 @@ test('the session ending leaves it Not sent; Retry puts it back in the composer'
 
 test('a queued bubble follows like a sent message, and stays put when paused', async ({ page }) => {
   const id = await openChat(page);
+  // Settings: After I send a message > Stay where I am. The default jumps (chat-follow.spec.ts).
+  await page.evaluate(() =>
+    window.__PR_STORE__!.setPrefs({ chat: { autoScroll: true, afterSend: 'stay' } }),
+  );
   await seedChat(
     page,
     id,
@@ -129,7 +133,11 @@ test('a queued bubble follows like a sent message, and stays put when paused', a
   await send(page, 'at the bottom');
   await expect(bubbles(page)).toBeInViewport();
   // Scrolled up (paused): a new bubble does not pull the view down.
-  await page.getByTestId('chat-log').evaluate((el) => (el.scrollTop = 0));
+  await page.getByTestId('chat-log').evaluate((el) => {
+    // A wheel first: only input pauses auto-scroll.
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+    el.scrollTop = 0;
+  });
   await page.getByTestId('chat-log').dispatchEvent('scroll');
   await page.waitForTimeout(150);
   await send(page, 'while reading');

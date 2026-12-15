@@ -68,6 +68,11 @@ export const HINTS = {
     action: { label: 'Chat settings', tab: 'themes' },
     place: 'log',
   },
+  'send.jump': {
+    text: 'Sending took you to the latest message. You can stay where you are instead.',
+    action: { label: 'Change this', tab: 'themes', setting: 'themes.aftersend' },
+    place: 'log',
+  },
   'emoji.flavor': {
     text: 'Each emoji can be Apple or Noto. Pick how emoji look in chat in Settings > Themes.',
     action: { label: 'Open Themes settings', tab: 'themes' },
