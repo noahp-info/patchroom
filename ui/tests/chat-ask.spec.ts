@@ -445,7 +445,11 @@ test.describe('ask widgets', () => {
 
   test('a pending prompt is announced and offers a jump when scrolled away', async ({ page }) => {
     const id = await openChat(page);
-    await page.getByTestId('chat-log').evaluate((el) => (el.scrollTop = 0));
+    await page.getByTestId('chat-log').evaluate((el) => {
+      // A wheel first: only input pauses auto-scroll.
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      el.scrollTop = 0;
+    });
     await prompt(page, id, 'permission');
     await expect(
       page.getByRole('status').filter({ hasText: 'request needs your answer' }),

@@ -139,6 +139,8 @@ export async function sweepLog(page: Page, root = '[data-testid="chat-log"]'): P
         }
       });
     };
+    // A wheel up first, as a person scrolls: only input pauses auto-scroll.
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
     el.scrollTop = 0;
     await settle();
     grab();
@@ -200,6 +202,8 @@ export async function revealRow(
         for (let i = 0; i < 100 && !covered(); i++)
           await new Promise<void>((r) => setTimeout(r, 20));
       };
+      // A wheel up first, as a person scrolls: only input pauses auto-scroll.
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
       el.scrollTop = 0;
       await settle();
       for (let i = 0; i < 400 && !find(); i++) {

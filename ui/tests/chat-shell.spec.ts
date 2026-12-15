@@ -234,7 +234,11 @@ test.describe('chat and terminal toggle', () => {
   test('toggling keeps the chat scroll position and the typed draft', async ({ page }) => {
     await openChat(page);
     const log = page.getByTestId('chat-log');
-    await log.evaluate((el) => (el.scrollTop = 500));
+    await log.evaluate((el) => {
+      // A wheel first: only input pauses auto-scroll.
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      el.scrollTop = 500;
+    });
     // Rows above the view are measured as they render; the log settles on its own anchor.
     await page.waitForTimeout(300);
     const before = await log.evaluate((el) => el.scrollTop);
@@ -529,7 +533,11 @@ test.describe('log scrolling', () => {
     await expect(page.locator('.msg[data-key="n1"]')).toBeVisible();
     await expect.poll(atBottom).toBe(true);
     // Scroll up: new items must not drag the view down.
-    await log.evaluate((el) => (el.scrollTop = 200));
+    await log.evaluate((el) => {
+      // A wheel first: only input pauses auto-scroll.
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      el.scrollTop = 200;
+    });
     await page.waitForTimeout(100);
     await push(2);
     await page.waitForTimeout(200);
@@ -583,7 +591,11 @@ test.describe('log scrolling', () => {
     const calls = () => page.evaluate(() => window.__PR_MOCK__!.historyCalls.length);
     const first = await calls();
     const log = page.getByTestId('chat-log');
-    await log.evaluate((el) => (el.scrollTop = 0));
+    await log.evaluate((el) => {
+      // A wheel first: only input pauses auto-scroll.
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+      el.scrollTop = 0;
+    });
     await expect.poll(calls).toBeGreaterThan(first);
     const hist = await page.evaluate(() => window.__PR_MOCK__!.historyCalls);
     expect(hist[0].before).toBeUndefined();

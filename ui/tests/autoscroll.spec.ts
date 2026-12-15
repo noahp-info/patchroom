@@ -8,6 +8,8 @@ const log = (page: Page) => page.getByTestId('chat-log');
 
 async function scrollTo(page: Page, where: 'top' | 'bottom') {
   await log(page).evaluate((el, w) => {
+    // A wheel first, as a person scrolls: only input pauses auto-scroll.
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: w === 'top' ? -100 : 100, bubbles: true }));
     el.scrollTop = w === 'top' ? 0 : el.scrollHeight;
     el.dispatchEvent(new Event('scroll'));
   }, where);
